@@ -23,7 +23,7 @@ import * as LP from './loops.js';
 import * as EV from './evolve.js';
 import * as AR from './arena.js';
 import * as TL from './tools.js';
-import * as GH from './ghstore.js'; import * as MB from './mobile.js';
+import * as GH from './ghstore.js'; import * as MB from './mobile.js'; import * as QK from './quick.js';
 // phone back online: commit queued captures
 addEventListener('online', () => { if (S.store?.kind === 'github') S.store.flush().then(r => r.sent && toast(r.sent + ' queued note(s) synced to GitHub')).catch(e => toast(e.message)); });
 
@@ -70,6 +70,7 @@ async function boot() {
   let hasDir = false; if (S.caps.tauriFs) try { hasDir = !!(await new TauriStore().ready()); } catch {}
   const mode = PL.startMode(localStorage.getItem('nx-mode'), hasDir);
   await useStore(mode);
+  if (S.session || desktop) watchBridge(desktop);
   if (!desktop && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => {
     const maybeNotice = () => { if (r.waiting && navigator.serviceWorker.controller) updateNotice(r.waiting); };
     const watch = () => { const w = r.installing; if (!w) return; const installed = () => { if (w.state === 'installed') maybeNotice(); }; w.addEventListener('statechange', installed); installed(); };
@@ -85,6 +86,19 @@ async function handleHash() {
   const id = (cap ? 'capture:' : 'clip:') + await C.sha(h.url + '\n' + h.text); if ([...S.vault.files.values()].some(f => f.meta && f.meta.source_id === id)) return toast('Already saved (same source and text).');
   const text = await C.withSource(`# ${title}\n\n${h.text.trim()}\n`, { source: (cap ? 'capture:' : 'clip:') + (h.url || 'unknown'), source_id: id }); const path = dest + C.safeName(title) + '.md';
   const mt = await S.store.write(path, text); S.vault.put(path, text, mt); toast('Saved to ' + path); autoOrganize([path]); if (S.drawer === null) show('collect');
+}
+// Self-healing bridge link: check /health, and when it drops retry with backoff (2s..60s); the desktop app restarts its own
+// bridge. A restarted bridge has a new session token, so the session (and a bridge store) is refreshed when it answers again.
+function watchBridge(desktop) {
+  let wait = 2000, lost = false;
+  const tick = async () => {
+    let up = false; try { up = (await fetch(api('/health'), { cache: 'no-store' })).ok; } catch { /* down */ }
+    if (up && (lost || !S.session)) {
+      try { const r = await fetch(api('/api/session')); if (r.ok) { S.session = await r.json(); if (S.store?.kind === 'bridge') S.store = new BridgeStore(S.session); lost = false; toast('Bridge reconnected.'); } } catch { /* next tick */ }
+    } else if (!up && (S.session || desktop)) { lost = true; if (desktop) try { await PU.invoke('bridge_start', { confirm: true }); } catch { /* Python missing: keep retrying */ } }
+    wait = up ? 30000 : Math.min(wait * 2, 60000); setTimeout(tick, up ? 30000 : wait);
+  };
+  setTimeout(tick, 30000);
 }
 function updateNotice(w) { S.updateReady = true; const t = $('#toast'); t.innerHTML = 'Update ready <button id="rl">Reload</button>'; t.style.display = 'block'; $('#rl').onclick = () => { w.postMessage('skip'); location.reload(); }; }
 
@@ -118,7 +132,7 @@ function paintEmpty() {
   if (ready) return;
   const m = { loading: '<h2>Loading vault…</h2>', error: `<h2 class="er">Could not open the vault</h2><p>${esc(S.err)}</p><button id="eset">Open Settings</button>`,
     denied: '<h2>Permission needed</h2><p>The browser needs your OK to access the vault folder again.</p><button class="pri" id="eres">Restore access</button> <button id="eset">Open Settings</button>',
-    ready: S.vault && S.vault.files.size ? '<h2>Pick a note</h2><p class="muted">' + S.vault.files.size + ' notes in this vault. Recent:</p>' + [...S.vault.files.values()].sort((a, b) => (+b.mtime || 0) - (+a.mtime || 0)).slice(0, 5).map(f => `<button class="row" data-p="${esc(f.path)}">${esc(f.title || f.path)}</button>`).join('') + '<p><button class="pri" id="enew">New note</button> <button id="ecol">Import files</button></p>'
+    ready: S.vault && S.vault.files.size ? '<h2>Today</h2>' + QK.gridHTML(esc) + todayLinks() + '<p class="muted">' + S.vault.files.size + ' notes in this vault. Recent:</p>' + [...S.vault.files.values()].sort((a, b) => (+b.mtime || 0) - (+a.mtime || 0)).slice(0, 5).map(f => `<button class="row" data-p="${esc(f.path)}">${esc(f.title || f.path)}</button>`).join('') + '<p><button class="pri" id="enew">New note</button> <button id="ecol">Import files</button></p>'
       : '<h2>No notes yet</h2><p>Create a note, or use Collect to import files.</p><button class="pri" id="enew">New note</button> <button id="ecol">Import files</button>' }[S.state];
   e.innerHTML = m; $('#eset') && ($('#eset').onclick = () => show('settings')); $('#enew') && ($('#enew').onclick = newNote); $('#ecol') && ($('#ecol').onclick = () => show('collect')); $$('[data-p]', e).forEach(b => b.onclick = () => openNote(b.dataset.p));
   $('#eres') && ($('#eres').onclick = async () => { if (await S.store.permission(true)) await loadVault(); else toast('Permission was not granted.'); });
@@ -170,7 +184,7 @@ async function toolsUI() {
   if (S.store.kind !== 'bridge' && S.vault.files.has('Feeds/source_calibration.json')) try { calibration = JSON.parse(await S.store.read('Feeds/source_calibration.json')); } catch { /* none yet */ }
   const st = { rules: TL.ruleCount(files), calibration, hasCalibration: S.vault.files.has('Feeds/source_calibration.json'), bot: TL.botStatus(S.vault.files.values()), sessions: TL.sessionStatus(S.vault.files.values()), plugins: TL.pluginStatus(S.vault.files.values()) };
   const CMD = { 'copy-resume': 'nexus-resume', 'copy-cloud': 'nexus-cloud', 'copy-learn': 'python -m bot_pipeline.outcome_learner .' };
-  await modal(`<form method="dialog" class="tools"><h3>Tools</h3>${TL.toolsHTML(st, esc)}<div class="trow"><button value="">Close</button></div></form>`, d => d.addEventListener('click', async e => {
+  await modal(`<form method="dialog" class="tools"><h3>Tools</h3>${QK.gridHTML(esc)}${TL.toolsHTML(st, esc)}<div class="trow"><button value="">Close</button></div></form>`, d => d.addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return; e.preventDefault(); const a = b.dataset.act;
     if (CMD[a]) return toast((await copy(CMD[a])) ? 'Copied: ' + CMD[a] : 'Copy failed');
     if (a === 'copy-video') { const u = d.querySelector('#tvurl').value.trim(); if (!/^https?:\/\//.test(u)) return toast('Paste an http(s) URL first'); const c = `python .github/scripts/video_digest.py --vault . "${u.replace(/"/g, '')}"`; return toast((await copy(c)) ? 'Copied digest command' : 'Copy failed'); }
@@ -462,26 +476,33 @@ async function evolveUI() {                      // bounded GA over the note's t
   const score = async v => { const t = await AI.call(S.session, rt.provider, `Rate from 0 to 10 how well this prompt would make an AI produce a correct, specific, well-structured answer. Reply with just the number.\n\nPrompt:\n${v.prompt}`, 'You are a strict prompt reviewer.', false, { model: rt.model, maxTokens: 20 }); const m = String(t).match(/\d+(\.\d+)?/); return m ? Math.min(10, +m[0]) / 10 : 0; };
   try { const r = await EV.evolveVariants({ seedVariants: [{ id: 'seed', prompt: body }], scoreFn: score, generations: gens, populationSize: pop }), p = await LP.stageEvolved(S.store, { title: S.cur.split('/').pop().replace(/\.md$/, ''), ranked: r.ranked, history: r.history }); await resync(); toast('Filed evolved candidates (best fitness ' + r.ranked[0].fitness + ').', 6000); } catch (e) { toast(e instanceof TypeError ? 'Bridge not reachable.' : e.message, 6000); }
 }
-async function runArenaUI() {
-  const { plan } = currentPlan(), node = plan.single || plan.kids[0], rt = node && node.route; if (!rt || !rt.provider) return toast(AI.cfg.get().zeroKey ? 'Arena needs a model this app can call itself. In Zero-Key Mode that means local Ollama: start it, or run the task by hand in your own apps.' : 'No provider available for this route.', 7000);
+async function runArenaUI(q) {
+  const quick = q === true;   // onclick passes the click event
+  const { plan, pack } = currentPlan(), node = plan.single || plan.kids[0], rt = node && node.route;
+  if (quick && (!rt || !rt.provider)) { const t = 'Run an Arena on this task: generate several answers, critique each, score them, give the winner.\n\n' + splitFM(ed.value).body + '\n\nContext:\n' + AI.packetText(pack); return toast(await copy(t) ? 'No model here: Arena prompt copied, paste it into Claude or Codex.' : 'No model available here.', 6000); }
+  if (!rt || !rt.provider) return toast(AI.cfg.get().zeroKey ? 'Arena needs a model this app can call itself. In Zero-Key Mode that means local Ollama: start it, or run the task by hand in your own apps.' : 'No provider available for this route.', 7000);
   S.arena.open = true; S.arena.track = 'Idle'; renderPlan(); const eff = plan.task.effort, defN = eff === 'low' ? 2 : eff === 'medium' ? 4 : eff === 'high' ? 4 : 8;
-  const v = await modal(`<form method="dialog"><h3>🏟 Run Arena</h3><p>Variants compete in a bracket: each is generated, attacked, defended and judged by <b>${esc(rt.provider)}/${esc(rt.model)}</b>.</p>
+  const v = quick ? 'go' : await modal(`<form method="dialog"><h3>🏟 Run Arena</h3><p>Variants compete in a bracket: each is generated, attacked, defended and judged by <b>${esc(rt.provider)}/${esc(rt.model)}</b>.</p>
    <label>Variants <select id="arn">${[2, 3, 4, 5, 6, 7, 8].map(n => `<option ${n === defN ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
    <p id="arest" class="muted"></p><p class="muted">Effort is <b>${esc(eff)}</b>. This can use many requests on your provider account.</p><p style="text-align:right"><button value="">Cancel</button> <button value="go" class="pri">Run Arena</button></p></form>`,
     d => { const u = () => d.querySelector('#arest').textContent = `About ${AR.estimateCalls(+d.querySelector('#arn').value)} model calls.`; d.querySelector('#arn').onchange = u; u(); });
-  S.arena.open = false; if (v !== 'go') return renderPlan(); const n = +dlg.querySelector('#arn')?.value || defN;
+  S.arena.open = false; if (v !== 'go') return renderPlan(); const n = quick ? defN : +dlg.querySelector('#arn')?.value || defN;
+  if (quick) { drawer('ai'); }
+  const pipe = (st, line) => { const o = $('#aiout'); if (quick && o) o.innerHTML = QK.pipelineHTML(st, line, esc); };
+  pipe(0, `Framing the task for ${n} variants (${rt.provider}/${rt.model})…`);
   await saveNow(); const out = $('#aiout'), hx = [await historyExcerpts(), extraCtx(), await feedCtx("")].filter(Boolean).join('\n\n'), task = `${splitFM(ed.value).body}\n\nVault context:\n${AI.packetText(currentPlan().pack)}${hx ? '\n\n' + hx : ''}`, c = AI.cfg.get();
   const sys = 'You are a careful expert. Follow the format requested exactly.', t0 = Date.now();
   try {
     CV && CV.busy(true); const r = await AR.runArena({ task, n, seed: Date.now() % 100000, llm: (role, prompt) => AI.call(S.session, rt.provider, prompt, sys, false, { model: rt.model, maxTokens: rt.reasoning.maxTokens }),
-      onEvent: e => { const tk = AR.trackFor(e); if (tk) { S.arena.track = tk; renderPlan(); } if (e.type === 'round') S.arena.round = `${e.round}/${e.of}`; if (e.type === 'start') { S.arena.stage = G.ARENA_STAGES[e.role] || ''; renderPlan(); } if (e.type === 'call') out.innerHTML = `<p class="muted" aria-live="polite">Arena: ${e.calls}/${AR.estimateCalls(n)} calls (${esc(e.role)})…</p>`; } });
+      onEvent: e => { const tk = AR.trackFor(e); if (tk) { S.arena.track = tk; renderPlan(); } if (e.type === 'round') S.arena.round = `${e.round}/${e.of}`; if (e.type === 'start') { S.arena.stage = G.ARENA_STAGES[e.role] || ''; renderPlan(); } if (e.type === 'call') { if (quick) pipe(QK.stageOf(e), `${e.calls}/${AR.estimateCalls(n)} calls · ${e.role}`); else out.innerHTML = `<p class="muted" aria-live="polite">Arena: ${e.calls}/${AR.estimateCalls(n)} calls (${esc(e.role)})…</p>`; } } });
     try { const rl = await LP.loadRl(S.store); rl.rounds.push(...LP.rlFromArena(r.log, Date.now() - t0).map(x => ({ ...x, at: Date.now() }))); await LP.saveRl(S.store, rl); } catch { /* optional */ }
     logEpisode({ provider: rt.provider, model: rt.model, rounds: r.rounds, judgeScore: LP.arenaJudgeScore(r.log), roundMs: r.log.map(m => m.ms), markerMissing: r.unjudged > 0, latencyMs: Date.now() - t0 });
     const text = r.winner.sol, meta = AR.arenaMeta(r).join('\n'), md = AI.aiNote(text, { model: `${rt.provider}/${rt.model}`, parent: S.cur }).replace('\n---\n', '\n' + meta + '\n---\n');
     const path = `_inbox/ai-sync/${C.safeName(S.cur.split('/').pop().replace(/\.md$/, ''))} arena ${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.md`;
     const mt = await S.store.write(path, md); S.vault.put(path, md, mt);
     S.aiOut = { text, provider: rt.provider, model: rt.model, parent: S.cur, saved: true, dest: 'inbox-ai-sync', agent: 'Arena' }; showAiOut();
-    out.insertAdjacentHTML('afterbegin', `<p class="ok">Arena done: ${r.n} variants, ${r.rounds} rounds, ${r.calls} calls${r.unjudged ? `, ${r.unjudged} match(es) the judge could not score (decided by default)` : ''}. Winner filed to <code>${esc(path)}</code>.</p>` + AR.bracketHTML(r));
+    const sum = `Arena done: ${r.n} variants, ${r.rounds} rounds, ${r.calls} calls${r.unjudged ? `, ${r.unjudged} match(es) the judge could not score (decided by default)` : ''}. Winner filed to <code>${esc(path)}</code>.`;
+    out.insertAdjacentHTML('afterbegin', quick ? QK.pipelineHTML(4, '', esc) + `<p class="ok">${sum}</p><details><summary>Inspect Trace ▾</summary>${AR.bracketHTML(r)}</details>` : `<p class="ok">${sum}</p>` + AR.bracketHTML(r));
   } catch (e) { out.innerHTML = `<p class="er" role="alert">${esc(e instanceof TypeError ? 'Bridge not reachable.' : e.message)}</p>`; }
   finally { CV && CV.busy(false); S.arena.stage = ''; S.arena.round = ''; renderPlan(); }
 }
@@ -660,7 +681,8 @@ function mcpCfg() {
 function settingsUI() {
   const box = $('#settings'), c = AI.cfg.get(), m = mcpCfg(), fsaOK = FsaStore.supported() && S.caps.fsa, zk = !!c.zeroKey;
   const grp = (id, title, open) => `<details class="sgrp" data-grp="${id}" ${(S.sgrp || 'vault') === id || open ? 'open' : ''}><summary>${title}</summary>`;
-  box.innerHTML = `<h2>⚙ Settings</h2>
+  const off = phone() && !S.session, gh = GH.getGh();   // phone away from the PC: one sync badge, bridge details folded away
+  box.innerHTML = `<h2>⚙ Settings</h2>${off ? `<p><span class="pill">${gh && gh.repo ? 'GitHub Sync · ' + esc(gh.repo) + (S.store?.kind === 'github' && S.store.queue().length ? ' · ' + S.store.queue().length + ' queued' : ' · ok') : 'GitHub Sync · not set up'}</span></p>` : ''}
   ${grp('vault', '💾 Vault &amp; Sync')}
   <div class="card" id="plcard"></div>
   <div class="card"><h3>💾 Storage</h3><p>Active: <b class="trunc" title="${esc(S.vaultPath || '')}">${esc(S.vaultPath || (S.store ? S.store.label : '—'))}</b>${S.locked ? ' 🔒 read-only' : ''} <span class="muted">${S.state === 'ready' ? '· access active' : '· ' + S.state}</span></p>
@@ -675,7 +697,7 @@ function settingsUI() {
    <p class="muted">Edits to existing notes are never automatic: they wait in the Review drawer.</p><button id="svsync">Save sync rules</button></div>
   <div class="card"><h3>🗂 Index</h3><button id="rebuild">Rebuild index</button> <span class="muted">${S.vault ? S.vault.files.size + ' notes' : ''}</span></div></details>
   ${grp('look', '🎨 Appearance')}<div class="card" id="apcard"></div><div class="card" id="mocard"></div></details>
-  ${grp('ai', '🔌 AI &amp; Bridge')}
+  ${grp('ai', off ? '🖥 Desktop Bridge (LAN)' : '🔌 AI &amp; Bridge')}
   <div class="card"><h3>🔌 AI connections</h3>
    <p><span class="dot ${S.session ? 'ok' : 'bad'}"></span>Local bridge ${S.session ? 'connected' : 'not running'} <button id="tall" ${S.session ? '' : 'disabled'}>⚡ Test &amp; Connect All</button></p>
    <div class="card" style="border-color:var(--ac)"><label><input type="checkbox" id="zk" ${zk ? 'checked' : ''}> <b>Zero-Key Mode</b>: use my apps &amp; browser only</label>
@@ -713,7 +735,7 @@ function settingsUI() {
       try { const cli = await j('/api/cli'); for (const [n, ok] of Object.entries(cli)) rows.push([n === 'claude' ? 'Claude Code' : n === 'codex' ? 'Codex CLI' : 'Gemini CLI', ok ? 'installed' : 'not found']); } catch {}
       let reg = {}; try { reg = (await j('/api/feed/status')).registered || {}; } catch {}
       for (const [tool, label] of [['desktop', 'Claude Desktop'], ['claude-mcp', 'Claude Code MCP'], ['codex', 'Codex CLI MCP'], ['gemini', 'Gemini CLI MCP']]) {
-        try { const mcp = await j('/api/mcp/config/preview?tool=' + tool); rows.push([label, (tool === 'claude-mcp' && reg.claude_code) || (tool === 'codex' && reg.codex) ? 'registered' : mcp.action === 'unchanged' ? 'vault MCP configured' : mcp.action === 'refuse' ? 'manual config check needed' : mcp.exists ? 'config found; vault MCP not registered' : 'not configured']); } catch {}
+        try { const mcp = await j('/api/mcp/config/preview?tool=' + tool); rows.push([label, (tool === 'claude-mcp' && reg.claude_code) || (tool === 'codex' && reg.codex) || (tool === 'gemini' && reg.gemini) ? 'registered' : mcp.action === 'unchanged' ? 'vault MCP configured' : mcp.action === 'refuse' ? 'manual config check needed' : mcp.exists ? 'config found; vault MCP not registered' : 'not configured']); } catch {}
       }
     } else rows.push(['MCP', 'waiting for local bridge']);
     rows.push(['Browser tabs', 'via the companion extension (chatgpt.com, claude.ai, gemini.google.com, grok.com)']); el.innerHTML = rows.map(([a, b]) => `${esc(a)}: <b>${esc(b)}</b>`).join('<br>'); })();
@@ -726,7 +748,7 @@ function settingsUI() {
 }
 
 // ---------- command palette (Ctrl/Cmd+K): every action in two clicks or one keystroke ----------
-const CMDS = [['＋ New note', newNote], ['📅 Daily note', () => $('#bdaily').click()], ['✎ Rename / move', () => renameFlow(false)], ['🗑 Delete note', deleteFlow], ['🕸 Graph', () => show('graph')], ['📥 Collect / import', () => show('collect')],
+const CMDS = [...QK.ACTIONS.map(([id, ic, label]) => [ic + ' ' + label, () => quickAction(id)]), ['＋ New note', newNote], ['📅 Daily note', () => $('#bdaily').click()], ['✎ Rename / move', () => renameFlow(false)], ['🗑 Delete note', deleteFlow], ['🕸 Graph', () => show('graph')], ['📥 Collect / import', () => show('collect')],
   ['⚙ Settings', () => show('settings')], ['✨ AI panel', () => drawer('ai')], ['🔗 Links panel', () => drawer('links')], ['☰ Outline', () => drawer('outline')], ['✅ Review sync changes', () => drawer('review')]];
 async function palette() {
   await saveNow(); const items = q => { q = q.toLowerCase(); return [...CMDS.filter(c => c[0].toLowerCase().includes(q)).map(c => ({ t: c[0], f: c[1] })), ...(S.vault ? S.vault.search(q).slice(0, 8).map(r => ({ t: '📝 ' + r.f.path, f: () => { show('notes'); openNote(r.f.path); } })) : [])].slice(0, 12); };
@@ -752,6 +774,55 @@ async function quickCapture() {
   } catch (e) { toast(e.message, 6000); }
 }
 const phone = () => S.caps.mobile || matchMedia('(max-width:768px)').matches;
+// ---------- Quick Actions: one tap each (Today, Tools, Ctrl+K) ----------
+function todayLinks() {
+  const fs = S.vault.files, has = p => fs.has(p), ses = [...fs.keys()].filter(p => /^Sessions\/[^/]+\.md$/.test(p)).sort().pop();
+  const links = [['Market pulse', 'Feeds/Live-Market-Pulse.md'], ['Pending intents', 'Trading/Pending-Intents.md'], ['Latest session', ses]].filter(([, p]) => p && has(p));
+  return links.length ? '<p class="tlinks">' + links.map(([t, p]) => `<button class="sec" data-tp="${esc(p)}" title="${esc(p)}">${esc(t)}</button>`).join('') + '<button class="sec" data-inbox>Inbox</button></p>' : '';
+}
+async function quickResult(title, lines, raw) {
+  await modal(`<form method="dialog"><h3>${esc(title)}</h3>${lines.map(l => `<p>${esc(l)}</p>`).join('')}${raw ? `<details><summary>Details ▾</summary><pre class="cfg">${esc(raw)}</pre></details>` : ''}<p style="text-align:right"><button value="">Close</button></p></form>`);
+}
+async function quickAction(id) {
+  const bridge = S.store && S.store.kind === 'bridge' && S.session, cli = async c => { toast('Running ' + c + '…', 2500); return j('/api/quick/' + c, {}); };
+  try {
+    if (id === 'save') return quickCapture();
+    if (id === 'arena') return S.cur ? runArenaUI(true) : toast('Open a note first: it becomes the Arena task.');
+    if (id === 'sharpen') {
+      if (!S.cur) return toast('Open a note first.');
+      const text = QK.sharpen(ed.value, S.cur.split('/').pop().replace(/\.md$/, ''));
+      const v = await modal(`<form method="dialog"><h3>Sharpened prompt</h3><textarea id="shp" rows="14" style="width:100%">${esc(text)}</textarea><p style="text-align:right"><button value="">Close</button> <button value="arena">Send to Arena</button> <button value="copy" class="pri">Copy</button></p></form>`);
+      const t = dlg.querySelector('#shp')?.value || text;
+      if (v === 'copy') return toast(await copy(t) ? 'Prompt copied.' : 'Copy blocked.');
+      if (v === 'arena') { ed.value = ed.value.replace(/\s*$/, '') + '\n\n' + t; S.dirty = true; return runArenaUI(true); }
+      return;
+    }
+    if (id === 'handoff') { const t = bridge ? (await j('/api/quick/handoff', {})).text : QK.handoffText(S.vault.files.values()); return toast(await copy(t) ? 'Handoff copied (' + t.length + ' chars).' : 'Copy blocked.'); }
+    if (id === 'sync') {
+      if (bridge) { const r = await cli('sync'); return quickResult('Sync & Heal', r.summary || [], JSON.stringify(r, null, 1)); }
+      if (S.store?.kind === 'github') { const f = await S.store.flush(), t = await S.store.test(); paintEmpty(); return quickResult('GitHub Sync', [`Sent ${f.sent}, ${f.left} still queued`, `Repo ${t.repo}: ${t.push ? 'can push' : 'read-only'}`]); }
+      return toast('Sync needs the desktop bridge or Phone sync (Settings).');
+    }
+    if (id === 'pulse') {
+      if (bridge) { const r = await cli('pulse'); return quickResult('Paper Pulse (PAPER)', r.summary || [], JSON.stringify(r.result || r, null, 1)); }
+      const p = 'Feeds/bot_signals_latest.json', ft = S.vault.files.has(p) ? await S.store.read(p) : '';
+      return quickResult('Paper Pulse (read-only)', QK.pulseLines(ft, TL.botStatus(S.vault.files.values())), ft.slice(0, 4000));
+    }
+  } catch (e) { toast(e instanceof TypeError ? 'Bridge not reachable.' : e.message, 6000); }
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-quick]'); if (!b) return; e.preventDefault(); if (dlg.open) dlg.close(); quickAction(b.dataset.quick); });
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-inbox]')) { if (dlg.open) dlg.close(); setFolder('_inbox'); } });
+// Mobile tabs: Today and Vault are one-screen sheets, so every destination is two taps away
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('nav [data-m]'); if (!t || !S.vault) return; const m = t.dataset.m;
+  if (m === 'tools') return toolsUI();
+  if (m === 'today') return modal(`<form method="dialog" class="sheet"><h3>Today</h3>${QK.gridHTML(esc)}${todayLinks()}<p style="text-align:right"><button value="">Close</button></p></form>`, d => $$('[data-tp]', d).forEach(b => b.onclick = () => { d.close(); show('notes'); openNote(b.dataset.p); }));
+  const v = await modal(`<form method="dialog" class="sheet"><h3>Vault</h3><input id="vq" type="search" placeholder="Search notes…" aria-label="Search notes"><div class="secs">${NV.sectionHTML(NV.sectionCounts(S.vault.files.keys()), esc)}</div><p><button value="graph">🕸 Graph</button> <button value="settings">⚙ Settings</button> <button value="">Close</button></p></form>`, d => {
+    $$('[data-sec]', d).forEach(b => b.onclick = ev => { ev.preventDefault(); d.close(); setFolder(b.dataset.sec); const h = NV.hubFor(b.dataset.sec, S.vault.files); if (h) openNote(h); });
+    $('#vq', d).onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); const q = ev.target.value; d.close(); show('notes'); $('#q').value = q; $('#side').classList.remove('closed'); tree(); } };
+  });
+  if (v === 'graph' || v === 'settings') show(v);
+});
 $('#bpal').onclick = palette; $('#fab').onclick = () => phone() ? quickCapture() : newNote();
 PU.wireDesktop({ onCapture: () => { show('notes'); newNote(); }, onInbox: () => show('collect') });
 PU.swipeGestures({ closeDrawer: () => drawer(null), openList: () => $('#side').classList.remove('closed'), isDrawerOpen: () => !!S.drawer, isNarrow: () => PL.isNarrow() });
@@ -786,3 +857,4 @@ function agentsCard() {
 
 canvasInit(); window.__nx = S; // read-only handle for debugging/tests
 boot();
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#empty [data-tp]'); if (b) openNote(b.dataset.tp); });

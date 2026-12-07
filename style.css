@@ -360,3 +360,12 @@ details.sgrp>summary,details.more>summary{cursor:pointer;font-weight:600;padding
 /* phone quick capture */
 .qcap textarea,.qcap input{width:100%;box-sizing:border-box;font-size:16px;margin:4px 0}.qcap{max-width:560px}
 @media (max-width:768px){#pv table{display:block;max-width:100%;overflow-x:auto}#pv pre{white-space:pre-wrap}.tgrid{grid-template-columns:1fr}body{overflow-x:hidden}}
+/* Quick Actions + mobile 4-tab bar (Today, Collect, Tools, Vault) */
+.qgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
+.qa{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:64px;padding:8px 4px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qa span{font-size:20px}
+.tlinks{display:flex;flex-wrap:wrap;gap:6px}.pipe{display:flex;gap:6px;list-style:none;padding:0;margin:6px 0}.pipe li{flex:1;text-align:center;padding:6px 2px;border:1px solid var(--bd);border-radius:6px;font-size:12px;opacity:.55}
+.pipe li.on{opacity:1;border-color:var(--ac)}.pipe li.done{opacity:1;background:var(--bd)}
+@keyframes nxpipe{50%{opacity:.6}}
+@media (prefers-reduced-motion:no-preference){.pipe li.on{animation:nxpipe 1.2s ease-in-out infinite}}
+nav .mob{display:none}
+@media(max-width:768px){nav button{display:none}nav .mob,nav [data-v=collect]{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:44px}nav [data-m=today]{order:1}nav [data-v=collect]{order:2}nav [data-m=tools]{order:3}nav [data-m=vault]{order:4}#stage>#secs{display:none}.qgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
