@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#111113">
+<link rel="stylesheet" href="style.css"><title>Nexus Vault</title></head>
+<body>
+<div id="shell">
+ <nav aria-label="Primary">
+  <button data-v="notes" aria-current="page"><span class="ic">📝</span>Notes</button><button data-v="graph"><span class="ic">🕸</span>Graph</button>
+  <button data-v="collect"><span class="ic">📥</span>Collect</button><button data-v="settings"><span class="ic">⚙</span>Settings</button>
+ </nav>
+ <div id="stage"><div id="secs" class="secs" role="group" aria-label="Sections"></div>
+  <section id="v-notes" class="view on" aria-label="Notes">
+   <aside id="side" aria-label="Note list">
+    <div class="top">
+     <input id="q" type="search" placeholder="Search titles and content" aria-label="Search notes">
+     <label class="muted" style="font-size:12px"><input type="checkbox" id="qarch"> Include archived chats &amp; sessions</label>
+     <div style="display:flex;gap:6px"><select id="ffolder" aria-label="Folder filter" style="flex:1;min-width:0"></select><select id="ftag" aria-label="Tag filter" style="flex:1;min-width:0"></select></div>
+     <div style="display:flex;gap:6px"><button id="bnew" class="pri" style="flex:1">＋ New note</button><button id="bdaily" title="Today's daily note">📅 Daily</button></div>
+     <div id="idxstat" class="muted" style="font-size:12px" role="status"></div>
+    </div>
+    <div id="tree" role="list"></div><div id="archres" role="list"></div>
+   </aside>
+   <div id="doc">
+    <div class="bar">
+     <button id="bside" aria-label="Note list" title="Note list">📂</button>
+     <nav id="crumbs" class="crumbs" aria-label="Breadcrumb"></nav><span class="t sr" id="ttl">No note open</span><span class="pill" id="modepill"></span>
+     <button id="bmode" aria-label="Switch edit / split / preview" title="Edit · Split · Preview">◫</button>
+     <button id="bren" aria-label="Rename or move" title="Rename or move">✎</button><button id="bdel" class="dng" aria-label="Delete" title="Delete (to _trash)">🗑</button>
+     <button id="bpal" aria-label="Search and commands (Ctrl+K)" title="Search & commands (Ctrl+K)">🔍</button>
+     <button data-d="ai" id="bai" aria-label="AI" title="AI: run, Arena, stepper">✨</button>
+     <button data-d="links" id="bpanel" aria-label="Side panel" title="Links, outline, AI…">◧</button>
+    </div>
+    <div id="panes" class="m-split" style="position:relative">
+     <textarea id="ed" aria-label="Note editor" spellcheck="false" hidden></textarea><div id="pv" aria-label="Preview" hidden></div>
+     <div id="empty" class="empty" style="grid-column:1/-1"><h2>Nexus Vault</h2><p>Loading…</p></div>
+     <div id="ac" role="listbox"></div>
+    </div>
+   </div>
+   <aside id="drawer" aria-label="Details"></aside><button id="fab" aria-label="New note" title="New note">＋</button>
+  </section>
+  <section id="v-graph" class="view gx" aria-label="Graph" style="flex-direction:column">
+   <div class="gsearch"><input id="gsearch" type="search" placeholder="Search the graph: title, path, tag, text" aria-label="Search the graph" autocomplete="off"><span id="gsc" class="gm" role="status"></span></div>
+   <div id="gbrief" class="gbrief" aria-label="Today's brief"></div>
+   <div class="bar grail" id="grail">
+    <input id="gq" type="search" placeholder="Find node" aria-label="Find node"><label><input type="checkbox" id="gorph" checked> Orphans</label><label><input type="checkbox" id="gtags"> Tags</label>
+    <label class="glay">Layout <select id="glayout" aria-label="Layout"><option value="graph">Graph</option><option value="tree">Tree</option><option value="topics">Topics</option><option value="table">Table</option><option value="3d">3D</option><option value="custom" hidden>Custom</option></select></label>
+    <details class="gadv" id="gadv"><summary title="More layouts and views">More ▸</summary><div class="gadvp glass"><b>Form</b><span class="gforms" id="gforms" role="group" aria-label="Form"></span><b>View</b><span class="gviews" id="gviews" role="group" aria-label="View"></span><label>Group by <select id="gaxis" aria-label="Group by"></select></label></div></details>
+    <button id="gz+" aria-label="Zoom in">+</button><button id="gz-" aria-label="Zoom out">−</button><button id="gcenter" aria-label="Reset view" title="Reset view">⌖</button>
+    <button id="gmm" aria-pressed="true" title="Minimap">▣</button><button id="gstripb" aria-pressed="true" title="Live activity strip">≋</button><button id="grecall" title="Active recall">Recall</button><button id="gapp" aria-haspopup="true" aria-expanded="false">Appearance</button>
+    <span class="gcount"><span>TOTAL NODES <b class="gm" id="gtn">0</b></span><span>LINKS <b class="gm" id="gtl">0</b></span></span><span class="muted" id="gstat" role="status"></span>
+    <span id="gfb" class="gfb" role="status" aria-live="polite"></span><button id="gcol" aria-expanded="true" aria-label="Collapse control rail" title="Collapse control rail">⌃</button>
+   </div>
+   <div class="gmain"><div class="gwrap"><canvas id="gc"></canvas><div id="gempty" class="gempty glass" hidden></div><div id="gtip" class="gtip glass" hidden></div><div id="gapop" class="gapop glass" hidden></div>
+     <div class="gorbwrap"><div id="gorbbar" class="glass" hidden><input id="gorbq" placeholder="Ask your vault…" aria-label="Ask or research your vault"><button id="gorbgo" class="pri">Research</button><div id="gorbout" class="gm" hidden></div></div><button id="gorb" class="orb" aria-label="AI companion" aria-expanded="false" title="AI companion (right-click toggles glow)"></button></div></div>
+    <aside id="gside" class="gside glass" aria-label="Details and live activity"></aside></div>
+   <div id="gstrip" class="gstrip" aria-label="Live activity"></div>
+  </section>
+  <section id="v-collect" class="view" aria-label="Collect"><div class="page" id="collect"></div></section>
+  <section id="v-settings" class="view" aria-label="Settings"><div class="page" id="settings"></div></section>
+ </div>
+</div>
+<dialog id="dlg"></dialog><div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="js/app.js"></script>
+</body></html>

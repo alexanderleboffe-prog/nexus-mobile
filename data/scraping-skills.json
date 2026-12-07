@@ -1,0 +1,652 @@
+{
+"source": "github.com/The-Web-Scraping-Insider/awesome-web-scraping-skills (data/skills.yaml)",
+"skills": [
+{
+"id": "scrapegraphai-just-scrape",
+"name": "just-scrape",
+"category": "scraping-apis",
+"description": "Search, scrape, crawl, extract structured data and monitor pages through the ScrapeGraph AI CLI.",
+"paid": true,
+"caps": [
+"anti-bot",
+"js-rendering",
+"crawling",
+"structured-extraction",
+"search"
+],
+"install": "npx skills add scrapegraphai/just-scrape",
+"url": "https://github.com/scrapegraphai/just-scrape/tree/main/skills/just-scrape"
+},
+{
+"id": "firecrawl-scrape",
+"name": "firecrawl-scrape",
+"category": "scraping-apis",
+"description": "Turn any URL, including JavaScript-rendered pages, into clean markdown.",
+"paid": true,
+"caps": [
+"js-rendering",
+"markdown-output"
+],
+"install": "npx skills add firecrawl/cli",
+"url": "https://github.com/firecrawl/cli/tree/main/skills/firecrawl-scrape"
+},
+{
+"id": "firecrawl-crawl",
+"name": "firecrawl-crawl",
+"category": "crawling-search",
+"description": "Bulk-extract content from a whole website or one section of it.",
+"paid": true,
+"caps": [
+"crawling",
+"js-rendering",
+"markdown-output"
+],
+"install": "npx skills add firecrawl/cli",
+"url": "https://github.com/firecrawl/cli/tree/main/skills/firecrawl-crawl"
+},
+{
+"id": "firecrawl-build",
+"name": "firecrawl-build-*",
+"category": "scraper-building",
+"description": "Integrate Firecrawl's scrape, crawl and interact endpoints into application code, plus end-to-end workflow recipes.",
+"paid": true,
+"caps": [
+"sdk-guides",
+"js-rendering"
+],
+"install": "npx skills add firecrawl/skills --skill firecrawl-build",
+"url": "https://github.com/firecrawl/skills/tree/main/skills/build"
+},
+{
+"id": "brightdata-scrape",
+"name": "scrape",
+"category": "scraping-apis",
+"description": "Scrape structured records (profiles, products, reviews, listings) from any site through the Web Scraper API, including building new scrapers in Scraper Studio.",
+"paid": true,
+"caps": [
+"structured-extraction",
+"anti-bot",
+"crawling"
+],
+"install": "npx skills add brightdata/skills --skill scrape",
+"url": "https://github.com/brightdata/skills/tree/main/skills/scrape"
+},
+{
+"id": "brightdata-fetch",
+"name": "fetch",
+"category": "scraping-apis",
+"description": "Fetch one URL as markdown, HTML or a screenshot through Web Unlocker, including pages that answer a plain request with a 403, CAPTCHA or empty body.",
+"paid": true,
+"caps": [
+"anti-bot",
+"js-rendering",
+"markdown-output"
+],
+"install": "npx skills add brightdata/skills --skill fetch",
+"url": "https://github.com/brightdata/skills/tree/main/skills/fetch"
+},
+{
+"id": "brightdata-search",
+"name": "search",
+"category": "crawling-search",
+"description": "Get structured results from Google, Bing, Yandex and other search engines, including AI Mode and news, shopping and maps results, via the SERP API.",
+"paid": true,
+"caps": [
+"search",
+"structured-extraction"
+],
+"install": "npx skills add brightdata/skills --skill search",
+"url": "https://github.com/brightdata/skills/tree/main/skills/search"
+},
+{
+"id": "brightdata-browser",
+"name": "browser",
+"category": "browser-automation",
+"description": "Move Playwright, Puppeteer or Selenium scripts that get blocked locally onto Bright Data's cloud Browser API over CDP.",
+"paid": true,
+"caps": [
+"browser-control",
+"anti-bot",
+"proxies"
+],
+"install": "npx skills add brightdata/skills --skill browser",
+"url": "https://github.com/brightdata/skills/tree/main/skills/browser"
+},
+{
+"id": "apify-ultimate-scraper",
+"name": "apify-ultimate-scraper",
+"category": "pre-built-scrapers",
+"description": "Pick from 130+ curated Actors for social, search, maps and travel sites, falling back to the 30,000+ Actors in the Apify Store.",
+"paid": true,
+"caps": [
+"structured-extraction",
+"anti-bot"
+],
+"install": "npx skills add apify/agent-skills --skill apify-ultimate-scraper",
+"url": "https://github.com/apify/agent-skills/tree/main/skills/apify-ultimate-scraper"
+},
+{
+"id": "apify-actor-development",
+"name": "apify-actor-development",
+"category": "scraper-building",
+"description": "Build, debug and deploy Apify Actors in JavaScript, TypeScript or Python, including input and output schemas.",
+"paid": true,
+"caps": [
+"sdk-guides"
+],
+"install": "npx skills add apify/agent-skills --skill apify-actor-development",
+"url": "https://github.com/apify/agent-skills/tree/main/skills/apify-actor-development"
+},
+{
+"id": "apify-actorization",
+"name": "apify-actorization",
+"category": "scraper-building",
+"description": "Convert existing scraper code into an Apify Actor.",
+"paid": true,
+"caps": [
+"sdk-guides"
+],
+"install": "npx skills add apify/agent-skills --skill apify-actorization",
+"url": "https://github.com/apify/agent-skills/tree/main/skills/apify-actorization"
+},
+{
+"id": "apify-awesome-skills",
+"name": "apify-ecommerce, apify-lead-generation and more",
+"category": "pre-built-scrapers",
+"description": "Use-case skills (e-commerce, lead generation, audience analysis, ads intelligence) built on Apify Actors.",
+"paid": true,
+"caps": [
+"structured-extraction"
+],
+"install": "npx skills add apify/awesome-skills",
+"url": "https://github.com/apify/awesome-skills/tree/main/skills"
+},
+{
+"id": "zyte-webscraping-skills",
+"name": "fetcher, parser, scrapy and more",
+"category": "scraping-apis",
+"description": "Fetch HTML through the Zyte API with fallback, generate parsers and selectors with AI, work with Scrapy, and take screenshots.",
+"paid": true,
+"caps": [
+"anti-bot",
+"structured-extraction",
+"sdk-guides"
+],
+"install": "git clone https://github.com/zytelabs/claude-webscraping-skills ~/.claude/skills/zyte",
+"url": "https://github.com/zytelabs/claude-webscraping-skills"
+},
+{
+"id": "scrapfly-scraper",
+"name": "scrapfly-scraper",
+"category": "scraping-apis",
+"description": "Scrape pages through the Scrapfly Python SDK with proxy rotation, anti-bot bypass and JS rendering.",
+"paid": true,
+"caps": [
+"anti-bot",
+"js-rendering",
+"proxies"
+],
+"install": "npx skills add scrapfly/skills --skill scrapfly-scraper",
+"url": "https://github.com/scrapfly/skills/tree/main/skills/scrapfly-scraper"
+},
+{
+"id": "scrapfly-extraction-crawler",
+"name": "scrapfly-extraction, scrapfly-crawler, scrapfly-browser and more",
+"category": "crawling-search",
+"description": "LLM and template extraction, whole-site crawling, cloud Playwright browsers, plus CLI and TypeScript, Go and Rust SDK skills.",
+"paid": true,
+"caps": [
+"crawling",
+"structured-extraction",
+"browser-control",
+"sdk-guides"
+],
+"install": "npx skills add scrapfly/skills",
+"url": "https://github.com/scrapfly/skills/tree/main/skills"
+},
+{
+"id": "oxylabs-agent-skills",
+"name": "proxies, web-unblocker, web-scraper-api, agent-browser and more",
+"category": "proxies",
+"description": "Generate correct proxy connection strings and geo-targeting, use Web Unblocker and the Web Scraper API, and drive remote browsers over CDP.",
+"paid": true,
+"caps": [
+"proxies",
+"anti-bot",
+"browser-control"
+],
+"install": "npx skills add oxylabs/agent-skills",
+"url": "https://github.com/oxylabs/agent-skills/tree/main/skills"
+},
+{
+"id": "oxylabs-web-api-skills",
+"name": "Web Scraper API skills",
+"category": "scraping-apis",
+"description": "Skills for the Oxylabs Web Scraper API, wired to its MCP server when installed as a Claude Code plugin.",
+"paid": true,
+"caps": [
+"anti-bot",
+"structured-extraction"
+],
+"install": "npx skills add oxylabs/web-api-skills",
+"url": "https://github.com/oxylabs/web-api-skills/tree/main/skills"
+},
+{
+"id": "zenrows-skills",
+"name": "zenrows, protected-fetch, extract, interact-browser, cost-control",
+"category": "scraping-apis",
+"description": "A decision tree for picking the cheapest reliable method, anti-bot fetching, extraction to JSON or markdown, gated browser sessions and cost guardrails.",
+"paid": true,
+"caps": [
+"anti-bot",
+"js-rendering",
+"structured-extraction",
+"browser-control"
+],
+"install": "see https://www.zenrows.com/agents/skills",
+"url": "https://www.zenrows.com/agents/skills"
+},
+{
+"id": "scraperapi-skills",
+"name": "scraperapi-* (18 skills)",
+"category": "scraping-apis",
+"description": "Claude Code plugin with 18 skills and a hosted MCP server, covering onboarding, SDKs, crawling, scraper building, SERP data and price monitoring.",
+"paid": true,
+"caps": [
+"anti-bot",
+"crawling",
+"search",
+"sdk-guides"
+],
+"install": "/plugin marketplace add scraperapi/scraperapi-skills",
+"url": "https://github.com/scraperapi/scraperapi-skills/tree/main/plugin/skills"
+},
+{
+"id": "decodo-agent-skills",
+"name": "@decodo/agent-skills",
+"category": "scraping-apis",
+"description": "Route web data tasks and failed fetches to the Decodo CLI, MCP server or API, returning markdown by default.",
+"paid": true,
+"caps": [
+"anti-bot",
+"proxies",
+"markdown-output"
+],
+"install": "see https://decodo.com/agent-skills",
+"url": "https://decodo.com/agent-skills"
+},
+{
+"id": "hasdata-agent-skills",
+"name": "hasdata agent-skills",
+"category": "scraper-building",
+"description": "Teach the agent to write scrapers on top of HasData's APIs, so the generated code stays in your project.",
+"paid": true,
+"caps": [
+"sdk-guides",
+"anti-bot"
+],
+"install": "npx skills add hasdata/agent-skills",
+"url": "https://hasdata.com/integrations/agent-skills"
+},
+{
+"id": "tavily-search-extract",
+"name": "tavily-search",
+"category": "crawling-search",
+"description": "Web search, URL extraction, site mapping and whole-site crawling through the Tavily CLI.",
+"paid": true,
+"caps": [
+"search",
+"crawling",
+"markdown-output"
+],
+"install": "npx skills add tavily-ai/skills --skill tavily-search",
+"url": "https://github.com/tavily-ai/skills/tree/main/skills/core/tavily-search"
+},
+{
+"id": "xcrawl-skills",
+"name": "xcrawl-scrape, xcrawl-crawl",
+"category": "scraping-apis",
+"description": "Fetch single URLs with JSON extraction, or crawl whole sites with asynchronous status polling.",
+"paid": true,
+"caps": [
+"crawling",
+"structured-extraction"
+],
+"install": "npx skills add xcrawl-api/xcrawl-skills",
+"url": "https://github.com/xcrawl-api/xcrawl-skills/tree/main/skills"
+},
+{
+"id": "olostep-skills",
+"name": "Olostep skills",
+"category": "scraping-apis",
+"description": "Six core skills for scraping, crawling and batch jobs, plus a bundled MCP server.",
+"paid": true,
+"caps": [
+"crawling",
+"js-rendering"
+],
+"install": "see https://docs.olostep.com/integrations/clawhub",
+"url": "https://docs.olostep.com/integrations/clawhub"
+},
+{
+"id": "browserbase-skills",
+"name": "browser, fetch, functions and more",
+"category": "browser-automation",
+"description": "Automate cloud browsers with the browse CLI, fetch pages through the Fetch API, and deploy browser automations as serverless functions.",
+"paid": true,
+"caps": [
+"browser-control",
+"js-rendering",
+"anti-bot"
+],
+"install": "npx skills add browserbase/skills",
+"url": "https://github.com/browserbase/skills/tree/main/skills"
+},
+{
+"id": "steel-skills",
+"name": "steel-browser, steel-developer and more",
+"category": "browser-automation",
+"description": "Live cloud browser sessions for scraping, clicking, filling forms, screenshots and PDFs, plus build and debugging skills.",
+"paid": true,
+"caps": [
+"browser-control",
+"js-rendering"
+],
+"install": "npx skills add steel-dev/skills",
+"url": "https://github.com/steel-dev/skills"
+},
+{
+"id": "scrapeless-scraping-browser",
+"name": "scrapeless-scraping-browser",
+"category": "browser-automation",
+"description": "Drive the Scrapeless anti-detect cloud browser from the agent.",
+"paid": true,
+"caps": [
+"browser-control",
+"anti-bot"
+],
+"install": "npm install -g scrapeless-scraping-browser",
+"url": "https://ai.scrapeless.com/en/blog/scrapeless-ai-agent-install"
+},
+{
+"id": "vercel-agent-browser",
+"name": "agent-browser",
+"category": "browser-automation",
+"description": "Fast Rust CLI for browser automation over CDP, using accessibility-tree refs. Includes derive-client, which turns recorded traffic into an API client.",
+"paid": false,
+"caps": [
+"browser-control",
+"js-rendering",
+"open-source"
+],
+"install": "npx skills add vercel-labs/agent-browser",
+"url": "https://github.com/vercel-labs/agent-browser/tree/main/skills/agent-browser"
+},
+{
+"id": "microsoft-playwright-cli",
+"name": "playwright-cli",
+"category": "browser-automation",
+"description": "Drive a browser with Playwright CLI commands for navigation, forms, screenshots and data extraction.",
+"paid": false,
+"caps": [
+"browser-control",
+"js-rendering",
+"open-source"
+],
+"install": "npx skills add microsoft/playwright-cli --skill playwright-cli",
+"url": "https://github.com/microsoft/playwright-cli/tree/main/skills/playwright-cli"
+},
+{
+"id": "browser-use-skills",
+"name": "browser-use skills",
+"category": "browser-automation",
+"description": "Skill bundles that teach coding agents to use the Browser Use agent framework.",
+"paid": false,
+"caps": [
+"browser-control",
+"open-source"
+],
+"install": "npx skills add https://github.com/browser-use/browser-use",
+"url": "https://docs.browser-use.com/open-source/examples/skills/overview"
+},
+{
+"id": "scrapling-official",
+"name": "scrapling-official",
+"category": "open-source",
+"description": "Adaptive scraping framework with stealth fetching, Cloudflare Turnstile handling, spiders and CLI extraction.",
+"paid": false,
+"caps": [
+"anti-bot",
+"js-rendering",
+"crawling",
+"open-source"
+],
+"install": "npx skills add d4vinci/scrapling --skill scrapling-official",
+"url": "https://github.com/D4Vinci/Scrapling/tree/main/agent-skill/Scrapling-Skill"
+},
+{
+"id": "brettdavies-crawl4ai",
+"name": "crawl4ai",
+"category": "open-source",
+"description": "Wraps the Crawl4AI CLI and Python SDK for JavaScript-heavy sites, reusable CSS extraction schemas and batch crawling.",
+"paid": false,
+"caps": [
+"js-rendering",
+"crawling",
+"structured-extraction",
+"open-source"
+],
+"install": "git clone https://github.com/brettdavies/crawl4ai-skill ~/.claude/skills/crawl4ai",
+"url": "https://github.com/brettdavies/crawl4ai-skill"
+},
+{
+"id": "tdimino-scrapling",
+"name": "scrapling",
+"category": "open-source",
+"description": "Local stealth scraping with Scrapling, with stealth and dynamic modes, a Cloudflare solver and CSS-targeted extraction.",
+"paid": false,
+"caps": [
+"anti-bot",
+"js-rendering",
+"open-source"
+],
+"install": "npx skills add tdimino/claude-code-minoan --skill scrapling",
+"url": "https://github.com/tdimino/claude-code-minoan/tree/main/skills/research/scrapling"
+},
+{
+"id": "jamditis-web-scraping",
+"name": "web-scraping",
+"category": "guides",
+"description": "Authorized scraping with fallback cascades for 403s, CAPTCHAs and blocks, plus social-media and yt-dlp extraction.",
+"paid": false,
+"caps": [
+"js-rendering",
+"open-source"
+],
+"install": "npx skills add jamditis/claude-skills-journalism --skill web-scraping",
+"url": "https://github.com/jamditis/claude-skills-journalism/tree/master/dev-toolkit/skills/web-scraping"
+},
+{
+"id": "mindrally-web-scraping",
+"name": "web-scraping",
+"category": "guides",
+"description": "A guide to Python scraping covering static, dynamic and large-scale extraction, with an ethics section.",
+"paid": false,
+"caps": [
+"open-source"
+],
+"install": "npx skills add mindrally/skills --skill web-scraping",
+"url": "https://github.com/mindrally/skills/tree/main/web-scraping"
+},
+{
+"id": "mindrally-scrapy",
+"name": "scrapy-web-scraping",
+"category": "guides",
+"description": "Build Scrapy spiders, extraction logic and item pipelines.",
+"paid": false,
+"caps": [
+"crawling",
+"open-source"
+],
+"install": "npx skills add mindrally/skills --skill scrapy-web-scraping",
+"url": "https://github.com/mindrally/skills/tree/main/scrapy-web-scraping"
+},
+{
+"id": "starchild-web-crawler",
+"name": "web-crawler",
+"category": "guides",
+"description": "Scrape web pages and social platforms (YouTube, TikTok, Instagram, LinkedIn, Chinese apps and Asian marketplaces) through Apify Actors, with a fallback for JavaScript-heavy pages.",
+"paid": true,
+"caps": [
+"js-rendering",
+"structured-extraction"
+],
+"install": "npx skills add starchild-ai-agent/official-skills --skill web-crawler",
+"url": "https://github.com/starchild-ai-agent/official-skills/tree/main/web-crawler"
+},
+{
+"id": "sickn33-web-scraper",
+"name": "web-scraper",
+"category": "guides",
+"description": "Multi-strategy scraper for tables, lists and prices, with pagination, monitoring and CSV/JSON export (instructions in Portuguese).",
+"paid": false,
+"caps": [
+"structured-extraction",
+"open-source"
+],
+"install": "npx skills add sickn33/agentic-awesome-skills --skill web-scraper",
+"url": "https://github.com/sickn33/agentic-awesome-skills/tree/main/skills/web-scraper"
+},
+{
+"id": "aaaaqwq-web-scraping-automation",
+"name": "web-scraping-automation",
+"category": "guides",
+"description": "Scrape websites and APIs and generate scraper scripts, covering anti-bot tactics and storage (instructions in Chinese).",
+"paid": false,
+"caps": [
+"anti-bot",
+"open-source"
+],
+"install": "npx skills add aaaaqwq/agi-super-team --skill web-scraping-automation",
+"url": "https://github.com/aAAaqwq/AGI-Super-Team/tree/main/skills/web-scraping-automation"
+},
+{
+"id": "igosuki-web-scraper",
+"name": "web-scraper",
+"category": "crawling-search",
+"description": "Recursively crawl pages concurrently and extract clean text for building datasets.",
+"paid": false,
+"caps": [
+"crawling",
+"open-source"
+],
+"install": "npx skills add igosuki/claude-skills --skill web-scraper",
+"url": "https://github.com/igosuki/claude-skills/tree/main/web-scraper"
+},
+{
+"id": "lackeyjb-playwright-skill",
+"name": "playwright-skill",
+"category": "browser-automation",
+"description": "Let Claude write and run Playwright scripts for browser automation, testing, screenshots and login flows.",
+"paid": false,
+"caps": [
+"browser-control",
+"js-rendering",
+"open-source"
+],
+"install": "git clone https://github.com/lackeyjb/playwright-skill ~/.claude/skills/playwright-skill",
+"url": "https://github.com/lackeyjb/playwright-skill/tree/main/skills/playwright-skill"
+},
+{
+"id": "dnyoussef-web-scraping",
+"name": "web-scraping",
+"category": "browser-automation",
+"description": "Read-only plan-read-transform extraction through Claude in Chrome.",
+"paid": false,
+"caps": [
+"browser-control",
+"open-source"
+],
+"install": "npx skills-installer add @DNYoussef/context-cascade/web-scraping",
+"url": "https://github.com/DNYoussef/context-cascade/tree/main/skills/tooling/web-scraping"
+},
+{
+"id": "browserwing",
+"name": "browserwing",
+"category": "browser-automation",
+"description": "Browser automation CLI with 78 built-in site scripts for turning pages into structured data, plus navigation, forms and screenshots.",
+"paid": false,
+"caps": [
+"browser-control",
+"structured-extraction",
+"open-source"
+],
+"install": "see https://github.com/browserwing/browserwing",
+"url": "https://github.com/browserwing/browserwing/tree/main/skills/browserwing"
+},
+{
+"id": "jmagly-doc-scraper",
+"name": "doc-scraper",
+"category": "crawling-search",
+"description": "Turn a documentation website into organized reference files, or into a new agent skill.",
+"paid": false,
+"caps": [
+"crawling",
+"markdown-output",
+"open-source"
+],
+"install": "npx skills add jmagly/ai-writing-guide --skill doc-scraper",
+"url": "https://github.com/jmagly/ai-writing-guide/tree/main/agentic/code/addons/doc-intelligence/skills/doc-scraper"
+},
+{
+"id": "mvanhorn-scrape-creators",
+"name": "pp-scrape-creators",
+"category": "platform-specific",
+"description": "Query Scrape Creators endpoints across 28 social platforms, with a local store for cross-platform queries.",
+"paid": true,
+"caps": [
+"structured-extraction"
+],
+"install": "npx skills add mvanhorn/printing-press-library --skill pp-scrape-creators",
+"url": "https://github.com/mvanhorn/printing-press-library/tree/main/cli-skills/pp-scrape-creators"
+},
+{
+"id": "redfox-china-social",
+"name": "xiaohongshu-crawler, douyin-works-crawler, wechat-channels-crawler",
+"category": "platform-specific",
+"description": "Crawl Xiaohongshu, Douyin and WeChat Channels content through the credit-based Redfox API (instructions in Chinese).",
+"paid": true,
+"caps": [
+"structured-extraction"
+],
+"install": "npx skills add redfox-data/redfox-community",
+"url": "https://github.com/redfox-data/redfox-community/tree/main/skills"
+},
+{
+"id": "pleaseprompto-google-ai-mode",
+"name": "google-ai-mode-skill",
+"category": "platform-specific",
+"description": "Query Google AI Mode through a stealth browser and return the answer as markdown with source citations.",
+"paid": false,
+"caps": [
+"search",
+"browser-control",
+"open-source"
+],
+"install": "see https://github.com/PleasePrompto/google-ai-mode-skill",
+"url": "https://github.com/PleasePrompto/google-ai-mode-skill"
+},
+{
+"id": "composio-scraping-wrappers",
+"name": "firecrawl-automation, scrapingbee-automation, zenrows-automation",
+"category": "scraping-apis",
+"description": "Thin wrappers that call scraping APIs through Composio's Rube MCP server.",
+"paid": true,
+"caps": [
+"anti-bot"
+],
+"install": "npx skills add composiohq/awesome-claude-skills",
+"url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills"
+}
+]
+}
