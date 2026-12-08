@@ -106,7 +106,7 @@ export function createCanvas(X) {
   }
   function addSplitPreview() {
     const box = $('#gside'), id = gv.sel, f = id && S.vault.files.get(id);
-    if (f) box.insertAdjacentHTML('beforeend', `<h4>Note preview</h4><pre class="gprev">${esc(V.preview(f.text))}</pre><div class="gact"><button class="pri" data-act="open">Open full note</button></div>`);
+    if (f) box.insertAdjacentHTML('beforeend', `<h4>Note preview</h4><pre class="gprev">${esc(V.preview(f.text))}</pre><div class="gact"><button class="pri" data-act="open">Open full note</button><button data-add="${esc(id)}" title="Add this note or prompt to the merge tray">+ Add to Merge</button></div>`);
     else { const b = [...gv.g.nodes].filter(n => n.kind === 'note').sort((x, y) => y.deg - x.deg)[0]; box.insertAdjacentHTML('beforeend', `<h4>Note preview</h4><p class="muted">Select a node to preview it here.</p>${b ? `<button class="gl" data-sel="${esc(b.id)}">Preview ${esc(b.label)}</button>` : '<button class="pri" data-rpx="new">New note</button>'}`); }
   }
   document.addEventListener('click', e => { const t = e.target; if (!t.closest || !t.closest('#v-graph')) return;

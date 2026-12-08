@@ -1,7 +1,8 @@
 // AI layer: provider list, context packs, prompt refiner, auto-filing. All provider traffic goes through the local bridge.
 // Defaults below come from provider docs as known when written; they were NOT re-verified live — edit them in Settings.
 import { splitFM } from './md.js';
-const api = p => new URL(p.replace(/^\//, ''), document.baseURI).href;
+import { readJson, parseLine, BridgeError, PAGE_MSG } from './net.js';
+import { api } from './store.js';   // desktop: 127.0.0.1:8931, never the app's own origin (that answers with index.html)
 
 export const PROVIDERS = {
   anthropic: { label: 'Claude (Anthropic)', model: 'claude-sonnet-5-5', web: 'https://claude.ai/new' },
@@ -22,7 +23,7 @@ export async function call(session, provider, prompt, system = '', test = false,
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nexus-Token': session.token },
     body: JSON.stringify({ provider, model: opts.model || model(c, provider), prompt, system, key: c.zeroKey ? '' : (c.browserKeys[provider] || ''), max_tokens: opts.maxTokens }),
   });
-  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j.text;
+  return (await readJson(r)).text;
 }
 
 // Streaming: bridge sends NDJSON ({"t":delta} ... {"done":true} | {"error":msg}); onDelta gets each piece, returns full text.
@@ -30,13 +31,13 @@ export async function stream(session, provider, prompt, system, onDelta, opts = 
   const c = cfg.get();
   const r = await fetch(api('/api/ai/stream'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nexus-Token': session.token },
     body: JSON.stringify({ provider, model: opts.model || model(c, provider), prompt, system, key: c.zeroKey ? '' : (c.browserKeys[provider] || ''), max_tokens: opts.maxTokens }) });
-  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'HTTP ' + r.status); }
+  if (!r.ok || /html/i.test(r.headers.get('content-type') || '')) { await readJson(r); throw new BridgeError(PAGE_MSG); }   // readJson throws the precise error first
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '';
   for (;;) {
     const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true });
     let i; while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line) continue;
-      const m = JSON.parse(line); if (m.error) throw new Error(m.error); if (m.t) { text += m.t; onDelta(text); }
+      const m = parseLine(line); if (m.error) throw new Error(m.error); if (m.t) { text += m.t; onDelta(text); }
     }
   }
   return text;

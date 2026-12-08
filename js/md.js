@@ -44,6 +44,8 @@ function inline(s, ctx) {
     const cls = r.path ? '' : r.ambiguous ? ' amb' : ' no';
     return `<a class="wl${cls}" data-link="${n.trim()}" href="#">${a || n}</a>`;
   });
+  // vault snapshots only (Assets/...png|jpg|webp); the app loads them from the bridge or GitHub. Remote images are never fetched.
+  s = s.replace(/!\[([^\]]*)\]\((Assets\/[\w ./-]+\.(?:png|jpe?g|webp))\)/g, (m, a, p) => p.includes('..') ? m : `<img class="snap" data-asset="${p}" alt="${a || 'Visual Snapshot'}" loading="lazy">`);
   s = s.replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/~~([^~]+)~~/g, '<s>$1</s>')
     .replace(/(^|[\s(])#([A-Za-z_][\w/-]*)/g, '$1<span class="tag">#$2</span>');

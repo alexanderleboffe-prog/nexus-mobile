@@ -1,5 +1,6 @@
 // Storage backends with one interface: list() read(p) write(p,t) remove(p) rename(a,b) stat(p)
 // Backends: idb (browser database), fsa (File System Access folder), bridge (vault folder served by bridge_server.py).
+import { readJson, BridgeError } from './net.js';
 export class PathError extends Error {}
 export function checkPath(p) {
   if (typeof p !== 'string' || !p || p.length > 300 || p.includes('\\') || p.includes('\0') || p.startsWith('/') || /^[A-Za-z]:/.test(p)) throw new PathError('Invalid path: ' + p);
@@ -65,7 +66,7 @@ export class BridgeStore extends Base {
   constructor(session) { super(); this.s = session; this.label = 'Bridge vault: ' + session.vault; }
   async _f(path, body) {
     const r = await fetch(api(path), { method: body ? 'POST' : 'GET', headers: { 'X-Nexus-Token': this.s.token, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
-    const j = await r.json().catch(() => ({})); if (!r.ok) throw new PathError(j.error || 'Bridge error ' + r.status); return j;
+    try { return await readJson(r); } catch (e) { throw e instanceof BridgeError ? e : new PathError(e.message.replace(/^HTTP /, 'Bridge error ')); }
   }
   list() { return this._f('/api/vault/list'); }
   async read(p) { return (await this._f('/api/vault/read?path=' + encodeURIComponent(checkPath(p)))).text; }

@@ -6,6 +6,7 @@ export const ACTIONS = [
   ['handoff', '⇄', 'Copy Handoff', 'Copy the 4-part handoff block (state, done, constraints, next step)'],
   ['sync', '⟳', 'Sync & Heal', 'Stop duplicate bridges, validate the vault, push it (phone: flush the GitHub queue)'],
   ['pulse', '◔', 'Paper Pulse', 'Feed pulse + bot pipeline in PAPER mode, 3-line summary'],
+  ['stock', '▲', 'Run Stock Agent', 'Memory + feeds + 5 risk gates, PAPER orders only; brief in Trading/Stock-Agent-<date>.md'],
 ];
 export const gridHTML = esc => `<div class="qgrid" role="group" aria-label="Quick actions">${ACTIONS.map(([id, ic, label, tip]) =>
   `<button class="qa" data-quick="${id}" title="${esc(tip)}"><span aria-hidden="true">${ic}</span>${esc(label)}</button>`).join('')}</div>`;

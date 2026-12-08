@@ -2,6 +2,7 @@
 // GitHub REST API with a fine-grained token kept only in this device's localStorage. Every file read is mirrored in
 // IndexedDB, so the vault opens offline; writes made offline wait in a queue and are committed when the phone is back online.
 import { checkPath, PathError, IdbStore, Base } from './store.js';
+import { readJson } from './net.js';
 
 const KEY = 'nx-gh', QKEY = 'nx-gh-queue';
 export const getGh = (ls = localStorage) => { try { const o = JSON.parse(ls.getItem(KEY) || 'null'); return o && o.repo && o.token ? o : null; } catch { return null; } };
@@ -14,7 +15,9 @@ export const clearGh = (ls = localStorage) => ls.removeItem(KEY);
 // base64 <-> UTF-8 text (GitHub contents API)
 export const b64dec = b => new TextDecoder().decode(Uint8Array.from(atob(String(b).replace(/\n/g, '')), c => c.charCodeAt(0)));
 export const b64enc = s => { const u = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < u.length; i += 0x8000) o += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(o); };
-const SKIP = /^(\.git|\.github|_trash|node_modules|bot_pipeline|__pycache__)\//;
+// commit message from a path: one line, no control chars, bounded (paths come from note titles typed on the phone)
+export const commitMsg = (p, verb = 'cloud') => (verb + ': ' + String(p).split('/').pop().replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 72);
+const SKIP =/^(\.git|\.github|_trash|node_modules|bot_pipeline|__pycache__)\//;
 
 export class GithubStore extends Base {
   kind = 'github';
@@ -26,7 +29,7 @@ export class GithubStore extends Base {
     const r = await this.f('https://api.github.com/repos/' + this.c.repo + path, { ...init, headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + this.c.token, 'X-GitHub-Api-Version': '2022-11-28', ...(init.body ? { 'Content-Type': 'application/json' } : {}) } });
     if (r.status === 404) throw new PathError('Not found');
     if (!r.ok) throw new PathError('GitHub ' + r.status + (r.status === 401 ? ' (check the token)' : r.status === 409 ? ' (file changed, retry)' : ''));
-    return r.json();
+    return readJson(r);
   }
   // sha of each mirrored copy: an unchanged file is read from the phone, not downloaded again
   _have(set) { if (set) return this.ls.setItem('nx-gh-have', JSON.stringify(set)); try { return JSON.parse(this.ls.getItem('nx-gh-have') || '{}'); } catch { return {}; } }
@@ -64,7 +67,7 @@ export class GithubStore extends Base {
     let sent = 0;
     for (const q of this.queue()) {
       try {
-        const body = { message: 'mobile: ' + q.path.split('/').pop(), content: b64enc(q.text), branch: this.c.branch };
+        const body = { message: commitMsg(q.path), content: b64enc(q.text), branch: this.c.branch };
         if (this.sha[q.path] === undefined) try { this.sha[q.path] = (await this._gh('/contents/' + q.path.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(this.c.branch))).sha; } catch { this.sha[q.path] = null; }
         if (this.sha[q.path]) body.sha = this.sha[q.path];
         const r = await this._gh('/contents/' + q.path.split('/').map(encodeURIComponent).join('/'), { method: 'PUT', body: JSON.stringify(body) });
@@ -72,6 +75,11 @@ export class GithubStore extends Base {
       } catch (e) { if (/401|403/.test(e.message)) throw e; break; }   // offline or conflict: keep it queued
     }
     return { sent, left: this.queue().length };
+  }
+  // binary asset (snapshot png) as a blob: private repo, so through the API with the token, raw media type
+  async asset(p) {
+    checkPath(p); const r = await this.f('https://api.github.com/repos/' + this.c.repo + '/contents/' + p.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(this.c.branch), { headers: { Accept: 'application/vnd.github.raw', Authorization: 'Bearer ' + this.c.token, 'X-GitHub-Api-Version': '2022-11-28' } });
+    if (!r.ok) throw new PathError('GitHub ' + r.status); return r.blob();
   }
   async _del(p) {
     await this.m._del(p).catch(() => {}); if (!this.sha[p]) return;

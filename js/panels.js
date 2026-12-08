@@ -5,7 +5,7 @@ import * as C from './collect.js'; import * as SC from './sesscap.js';
 import { sparkSVG, gaugeHTML } from './motion.js'; import { stripHTML } from './telemetry.js';
 // Settings panel for bridge-backed tools: scoped status (polled only while visible, ETag/304), Ollama models, CLI detection + MCP registration, Crawl4AI health.
 // Nothing here runs a command without a confirmation dialog that shows the exact command first.
-import { api } from './store.js';
+import { api } from './store.js'; import { readJson } from './net.js';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function bridgeCard(box, { S, j, modal, toast }) {
@@ -20,7 +20,7 @@ export function bridgeCard(box, { S, j, modal, toast }) {
     if (stop || !box.isConnected || document.hidden) return;               // poll only while this panel is on screen and the tab is visible
     try {
       const r = await fetch(api('/api/status?scope=' + encodeURIComponent(S.session.scope)), { headers: { ...hdr(), ...(etag ? { 'If-None-Match': etag } : {}) }, cache: 'no-store' });
-      if (r.status === 304) return; if (!r.ok) throw 0; etag = r.headers.get('ETag') || ''; const s = await r.json();
+      if (r.status === 304) return; if (!r.ok) throw 0; etag = r.headers.get('ETag') || ''; const s = await readJson(r);
       q('#bst').innerHTML = `<span class="dot ok"></span>Bridge ok · ${s.index.notes} notes · inbox pending <b>${s.inbox.pending}</b> · requests ${s.concurrency.active}/${s.concurrency.cap} · index manifest ${s.index.manifest ? 'present' : 'not written'}<br>` +
         `<span class="dot ${s.ollama ? 'ok' : 'bad'}"></span>Ollama ${s.ollama ? 'online' : 'offline'} · <span class="dot ${s.crawl4ai ? 'ok' : 'bad'}"></span>Crawl4AI ${s.crawl4ai ? 'online' : 'offline (optional)'} <span class="muted">· local only, no telemetry leaves this machine</span>`;
     } catch { q('#bst') && (q('#bst').innerHTML = '<span class="dot bad"></span>Status unavailable.'); }

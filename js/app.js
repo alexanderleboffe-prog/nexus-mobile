@@ -23,12 +23,13 @@ import * as LP from './loops.js';
 import * as EV from './evolve.js';
 import * as AR from './arena.js';
 import * as TL from './tools.js';
-import * as GH from './ghstore.js'; import * as MB from './mobile.js'; import * as QK from './quick.js';
+import { readJson, isJsonReply, probeBridge } from './net.js'; import * as AK from './aicard.js'; import * as NK from './notekit.js';
+import * as SM from './simple.js'; import * as CR from './chartread.js'; import * as SUI from './studioui.js'; import * as BK from './brokerui.js'; import * as UV from './universe.js'; import * as BR from './brief.js'; import * as GH from './ghstore.js'; import * as MB from './mobile.js'; import * as QK from './quick.js';
 // phone back online: commit queued captures
 addEventListener('online', () => { if (S.store?.kind === 'github') S.store.flush().then(r => r.sent && toast(r.sent + ' queued note(s) synced to GitHub')).catch(e => toast(e.message)); });
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const S = { store: null, vault: null, session: null, cur: null, dirty: false, base: 0, mode: innerWidth <= 768 ? 'view' : 'split', drawer: null, view: 'notes', state: 'loading', err: '',
+const S = { store: null, vault: null, session: null, cur: null, dirty: false, base: 0, mode: innerWidth <= 768 ? 'view' : 'split', drawer: null, view: 'lib', state: 'loading', err: '',
   pending: JSON.parse(localStorage.getItem('nx-pending') || '[]'), aiOut: null };
 S.platform = PL.detect(); S.caps = PL.caps(S.platform); document.documentElement.dataset.platform = S.platform;
 const ed = $('#ed'), pv = $('#pv');
@@ -41,7 +42,7 @@ function modal(html, wire) { return new Promise(res => { dlg.innerHTML = html; d
 const ask = (title, label, value = '') => modal(`<form method="dialog"><h3>${esc(title)}</h3><label>${esc(label)}<br><input name="v" value="${esc(value)}" style="width:100%" autofocus></label><p style="text-align:right"><button value="">Cancel</button> <button class="pri" value="ok">OK</button></p></form>`,
   ).then(r => r === 'ok' && dlg.querySelector('input').value.trim() || null);
 const confirmD = (title, body, ok = 'Confirm', danger = false) => modal(`<form method="dialog"><h3>${esc(title)}</h3><div style="max-height:50vh;overflow:auto">${body}</div><p style="text-align:right"><button value="" autofocus>Cancel</button> <button class="${danger ? 'dng' : 'pri'}" value="ok">${esc(ok)}</button></p></form>`).then(r => r === 'ok');
-const j = async (url, body) => { const r = await fetch(api(url), { method: body ? 'POST' : 'GET', headers: { 'X-Nexus-Token': S.session?.token || '', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }); const o = await r.json().catch(() => ({})); if (!r.ok) throw new Error(o.error || 'HTTP ' + r.status); return o; };
+const j = async (url, body) => { const r = await fetch(api(url), { method: body ? 'POST' : 'GET', headers: { 'X-Nexus-Token': S.session?.token || '', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }); return readJson(r); };
 const copy = async t => { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } };
 const today = () => new Date().toISOString().slice(0, 10);
 const savePending = () => localStorage.setItem('nx-pending', JSON.stringify(S.pending));
@@ -51,9 +52,12 @@ function show(v) {
   S.view = v; requestAnimationFrame(placeNav); $$('nav button').forEach(b => b.toggleAttribute('aria-current', b.dataset.v === v)); $$('nav button').forEach(b => b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $$('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
   if (v !== 'settings' && S.vault) loadProjMap();
-  if (v === 'graph') drawGraph(); if (v === 'collect') collectUI(); if (v === 'settings') settingsUI();
+  if (v !== 'chart' && CHART) CHART.stop();
+  if (SMUI) { SMUI.paintBar(); if (v === 'chart') CHART.open(); if (v === 'lib') SMUI.libUI(); if (v === 'new') SMUI.newUI(); if (v === 'auto') SMUI.autoUI(); }
+  if (v === 'graph') drawGraph(); if (v === 'collect') collectUI(); if (v === 'settings') { SMUI.settingsUI(); const prev = JSON.stringify(S.svc); loadServices().then(() => { if (S.view === 'settings' && JSON.stringify(S.svc) !== prev) SMUI.settingsUI(); SMUI.paintBar(); }); } if (v === 'universe') uniRefresh(); if (v === 'run') runUI();
 }
 $$('nav button').forEach(b => b.onclick = () => show(b.dataset.v));
+let SMUI = null, CHART = null;   // simple shell (top bar, Library, New, Automate, Settings); wired once the helpers below exist
 
 // ---------- boot / storage ----------
 async function boot() {
@@ -64,13 +68,16 @@ async function boot() {
   // Zero-Key is the default: turn it on once for settings saved before that (the user can still switch it off)
   { const c = AI.cfg.get(); if (!c.zkDefault) { c.zeroKey = true; c.zkDefault = 1; AI.cfg.set(c); } }
   // desktop: the app auto-starts the loopback bridge; give it a few seconds to come up
-  for (let i = 0; i < (desktop ? 8 : 1); i++) { try { const sy = PL.getSync(), r = await fetch(api('/api/session'), { headers: sy && sy.pair ? { 'X-Nexus-Pair': sy.pair } : {} }); S.session = r.ok ? await r.json() : null; } catch { S.session = null; } if (S.session) break; if (desktop) await new Promise(r => setTimeout(r, 750)); }
+  for (let i = 0; i < (desktop ? 8 : 1); i++) { const sy = PL.getSync(); S.session = await probeBridge(api('/api/session'), { headers: sy && sy.pair ? { 'X-Nexus-Pair': sy.pair } : {} }); if (S.session) break; if (desktop) await new Promise(r => setTimeout(r, 750)); }
   // Ollama: if the default models aren't installed, point every tier (and the provider default) at an installed one.
   if (S.session?.providers.ollama) try { const ms = (await j('/api/ollama/models')).models || [], t = G.TIERS.ollama; if (ms.length && !Object.values(t).every(m => ms.some(x => x === m || x.split(':')[0] === m))) { G.TIERS.ollama = { light: ms[0], balanced: ms[0], strong: ms[0] }; AI.PROVIDERS.ollama.model = ms[0]; } } catch {}
   let hasDir = false; if (S.caps.tauriFs) try { hasDir = !!(await new TauriStore().ready()); } catch {}
-  const mode = PL.startMode(localStorage.getItem('nx-mode'), hasDir);
+  let mode = PL.startMode(localStorage.getItem('nx-mode'), hasDir);
+  // Cloud Session Mode: bridge offline, no local vault folder, GitHub repo set → read/write the repo, no error popup
+  if (!S.session && !hasDir && GH.getGh() && mode !== 'fsa') mode = 'github';
   await useStore(mode);
   if (S.session || desktop) watchBridge(desktop);
+  if (desktop && !S.session && S.caps.tauriFs) bridgeBanner();
   if (!desktop && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => {
     const maybeNotice = () => { if (r.waiting && navigator.serviceWorker.controller) updateNotice(r.waiting); };
     const watch = () => { const w = r.installing; if (!w) return; const installed = () => { if (w.state === 'installed') maybeNotice(); }; w.addEventListener('statechange', installed); installed(); };
@@ -92,13 +99,37 @@ async function handleHash() {
 function watchBridge(desktop) {
   let wait = 2000, lost = false;
   const tick = async () => {
-    let up = false; try { up = (await fetch(api('/health'), { cache: 'no-store' })).ok; } catch { /* down */ }
+    let up = false; try { up = isJsonReply(await fetch(api('/health'), { cache: 'no-store' })); } catch { /* down */ }
     if (up && (lost || !S.session)) {
-      try { const r = await fetch(api('/api/session')); if (r.ok) { S.session = await r.json(); if (S.store?.kind === 'bridge') S.store = new BridgeStore(S.session); lost = false; toast('Bridge reconnected.'); } } catch { /* next tick */ }
+      try { const r = await fetch(api('/api/session')); if (isJsonReply(r)) { S.session = await r.json(); if (S.store?.kind === 'bridge') S.store = new BridgeStore(S.session); lost = false; toast('Bridge reconnected.'); } } catch { /* next tick */ }
     } else if (!up && (S.session || desktop)) { lost = true; if (desktop) try { await PU.invoke('bridge_start', { confirm: true }); } catch { /* Python missing: keep retrying */ } }
     wait = up ? 30000 : Math.min(wait * 2, 60000); setTimeout(tick, up ? 30000 : wait);
   };
   setTimeout(tick, 30000);
+}
+// Snapshot images (<img data-asset>): bridge on desktop, GitHub API on the phone; click opens a full-size lightbox
+async function assetBlob(p) {
+  if (S.session) { const r = await fetch(api('/api/vault/asset?path=' + encodeURIComponent(p)), { headers: { 'X-Nexus-Token': S.session.token } }); if (r.ok && /^image\//.test(r.headers.get('content-type') || '')) return r.blob(); }
+  if (S.store?.asset) return S.store.asset(p); throw new Error('no source');
+}
+const ASSET = new Map();
+function hydrateAssets(root = document) {
+  for (const im of root.querySelectorAll('img[data-asset]:not([src])')) {
+    const p = im.dataset.asset; im.src = 'data:,'; im.title = 'Open full size';
+    (ASSET.get(p) || ASSET.set(p, assetBlob(p).then(b => URL.createObjectURL(b))).get(p)).then(u => { im.src = u; }, () => { ASSET.delete(p); im.replaceWith(Object.assign(document.createElement('span'), { className: 'muted', textContent: '🖼 Snapshot not synced yet (' + p.split('/').pop() + ')' })); });
+  }
+}
+new MutationObserver(() => hydrateAssets()).observe(document.body, { childList: true, subtree: true });
+document.addEventListener('click', e => { const im = e.target.closest && e.target.closest('img.snap'); if (im && im.src.startsWith('blob:')) modal(`<form method="dialog" class="lightbox"><img src="${im.src}" alt="${esc(im.alt)}"><p style="text-align:right"><button value="">Close</button></p></form>`); });
+function cloudPill() { const p = $('#cloudpill'); if (!p) return; const c = S.store?.kind === 'github'; p.textContent = c ? '☁ Cloud' : '● Local'; p.title = c ? 'Cloud mode: reading and committing to ' + (GH.getGh()?.repo || 'GitHub') : 'Local mode: ' + (S.store?.kind || 'device') + ' vault'; }
+// Cloud Session: compact packet + checkpoint note in Sessions/, then copy and open claude.ai
+async function cloudSession(cs) {
+  const gh = GH.getGh(), ses = [...S.vault.files.keys()].filter(p => p.startsWith('Sessions/') && !p.includes('Cloud checkpoint')).sort().pop();
+  const latest = ses ? { path: ses, summary: splitFM(S.vault.files.get(ses)?.text || '').body } : null;
+  const packet = AK.cloudPacket({ proj: cs.proj, task: S.card.task, latest, repo: gh?.repo, branch: gh?.branch }), n = AK.checkpointNote(cs.proj, packet);
+  try { const mt = await S.store.write(n.path, n.text); S.vault.put(n.path, n.text, mt); } catch (e) { toast('Checkpoint not saved: ' + e.message, 6000); }
+  const copied = await copy(packet); await openExternal(cs.tgt.web);
+  toast(copied ? 'Cloud session ready & copied — press Ctrl+V' : 'Cloud session ready — copy failed, the packet is in ' + n.path, 7000);
 }
 function updateNotice(w) { S.updateReady = true; const t = $('#toast'); t.innerHTML = 'Update ready <button id="rl">Reload</button>'; t.style.display = 'block'; $('#rl').onclick = () => { w.postMessage('skip'); location.reload(); }; }
 
@@ -122,7 +153,7 @@ async function loadVault() {
   S.vault = new Vault(S.store); S.state = 'loading'; paintEmpty();
   await loadProjMap(); await loadMeta(); await S.vault.load(p => { $('#idxstat').textContent = `Indexing ${p.done}/${p.total}…`; });
   if (!S.vault.files.size && S.store.kind === 'idb') await S.store.write('Welcome.md', '# Welcome\n\nLink notes with [[Ideas]], tag with #start.\n\n- [x] Open the app\n- [ ] Write something\n\n> [!tip] Tip\n> Use Collect to import chats and files.\n'), await S.store.write('Ideas.md', '# Ideas\n\nBack to [[Welcome]]. #start\n'), await S.vault.load();
-  await organizeGuard(); S.state = 'ready'; document.dispatchEvent(new CustomEvent('nx-log', { detail: { kind: 'index', text: 'indexed ' + S.vault.files.size + ' notes' } })); $('#idxstat').textContent = ''; tree(); filters(); paintEmpty(); manifestSoon(true); handleHash();
+  await organizeGuard(); S.state = 'ready'; cloudPill(); simpleRefresh(); document.dispatchEvent(new CustomEvent('nx-log', { detail: { kind: 'index', text: 'indexed ' + S.vault.files.size + ' notes' } })); $('#idxstat').textContent = ''; tree(); filters(); paintEmpty(); manifestSoon(true); uniRefresh(); handleHash();
   const first = S.cur && S.vault.files.has(S.cur) ? S.cur : [...S.vault.files.keys()].sort()[0]; if (first) openNote(first); else paintEmpty();
   autoOrganize([...S.vault.files.keys()].filter(O.eligible));      // loose notes that arrived while the app was closed
 }
@@ -158,15 +189,45 @@ async function viewArchive(path) {                   // read-only viewer: archiv
 }
 function tree() {
   archiveResults(); paintNav();
-  const q = $('#q').value, res = S.vault.search(q, { folder: $('#ffolder').value, tag: $('#ftag').value }), box = $('#tree');
-  if (!res.length) { const filtered = q || $('#ffolder').value || $('#ftag').value; box.innerHTML = filtered ? '<div class="empty">No matching notes.<p><button id="qclear" class="pri">Clear search and filters</button></p></div>' : '<div class="empty">No notes yet.<p><button id="qnew" class="pri">New note</button> <button id="qimp">Import files</button></p></div>'; const c = $('#qclear'); if (c) c.onclick = () => { $('#q').value = ''; $('#ffolder').value = ''; $('#ftag').value = ''; tree(); }; const n = $('#qnew'); if (n) n.onclick = newNote; const i = $('#qimp'); if (i) i.onclick = () => show('collect'); return; }
-  const row = (r) => `<button class="row ${r.f.path === S.cur ? 'on' : ''}" role="listitem" data-p="${esc(r.f.path)}" title="${esc(r.f.path)}">${esc(r.f.title)}${r.snip ? `<br><small class="muted">${esc(r.snip)}</small>` : ''}</button>`;
-  if (q.trim() || $('#ftag').value) { box.innerHTML = res.slice(0, 300).map(row).join('') + (res.length > 300 ? '<div class="muted" style="padding:8px">Showing 300 of ' + res.length + '. Narrow the search.</div>' : ''); }
+  paintFilters(); const q = $('#q').value, res = S.vault.search(q, { folder: $('#ffolder').value, tag: $('#ftag').value }).filter(r => NK.matchFilter(S.sfilt, r.f) && (S.sfilt === 'All' || !NV.isAttachment(r.f.path))), box = $('#tree');
+  if (!res.length) { const filtered = q || $('#ffolder').value || $('#ftag').value || S.sfilt !== 'All'; box.innerHTML = filtered ? '<div class="empty">No matching notes.<p><button id="qclear" class="pri">Clear search and filters</button></p></div>' : '<div class="empty">No notes yet.<p><button id="qnew" class="pri">New note</button> <button id="qimp">Import files</button></p></div>'; const c = $('#qclear'); if (c) c.onclick = () => { $('#q').value = ''; $('#ffolder').value = ''; $('#ftag').value = ''; S.sfilt = 'All'; tree(); }; const n = $('#qnew'); if (n) n.onclick = newNote; const i = $('#qimp'); if (i) i.onclick = () => show('collect'); return; }
+  const row = (r) => { const t = dtitle(r.f); return `<button class="row ${r.f.path === S.cur ? 'on' : ''}" role="listitem" data-p="${esc(r.f.path)}" title="${esc(r.f.path)}">${esc(NV.trunc(t.title, 80))}${t.sub ? `<span class="rsub">${esc(t.sub)}</span>` : ''}${r.snip ? `<small class="muted">${esc(r.snip)}</small>` : ''}</button>`; };
+  if (q.trim() || $('#ftag').value || S.sfilt !== 'All') { box.innerHTML = res.slice(0, 300).map(row).join('') + (res.length > 300 ? '<div class="muted" style="padding:8px">Showing 300 of ' + res.length + '. Narrow the search.</div>' : ''); }
   else {
     const g = {}, ff = $('#ffolder').value; res.filter(r => !NV.isAttachment(r.f.path) || r.f.path === S.cur || ff.includes('/files')).forEach(r => { const d = r.f.path.includes('/') ? r.f.path.slice(0, r.f.path.lastIndexOf('/')) : ''; (g[d] = g[d] || []).push(r); });
     box.innerHTML = Object.keys(g).sort().map(d => d ? `<details ${S.cur && S.cur.startsWith(d + '/') ? 'open' : ''}><summary>${esc(d)} <span class="muted">(${g[d].length})</span></summary>${g[d].map(row).join('')}</details>` : g[d].map(row).join('')).join('');
   }
   $$('.row', box).forEach(b => b.onclick = () => openNote(b.dataset.p));
+}
+// Readable session titles (cached per path+mtime; the file name stays on hover) and one-click search filters.
+const dtCache = new Map();
+function dtitle(f) { const c = dtCache.get(f.path); if (c && c.mt === f.mtime && c.len === f.text.length) return c.v; const v = NK.displayTitle(f.path, f.text); dtCache.set(f.path, { mt: f.mtime, len: f.text.length, v }); return v; }
+S.sfilt = 'All';
+function paintFilters() { const b = $('#sfilt'); if (b) b.innerHTML = NK.FILTERS.map(k => `<button type="button" data-sf="${k}" aria-pressed="${k === S.sfilt}">${k}</button>`).join(''); }
+$('#sfilt').onclick = e => { const b = e.target.closest('[data-sf]'); if (b) { S.sfilt = b.dataset.sf; tree(); } };
+// Note strip: Prompts & Code, Decisions & Next Steps, Full Note (+ Saved Prompts). Two clicks: open the note, pick a chip.
+function paintStrip() {
+  const s = $('#nstrip'), box = $('#ncards'), panes = $('#panes'); if (!s) return;
+  const sb = $('#sbarwrap'); if (sb) { sb.innerHTML = S.cur && S.vault && S.vault.files.has(S.cur) ? SX.stripHTML(S.cur) : ''; SX.wireStrip(sb); }
+  if (!S.cur) { s.style.display = box.style.display = 'none'; panes.style.display = ''; return; }
+  const cards = NK.promptCards(ed.value), dec = NK.decisions(ed.value), v = S.nview || 'full';
+  s.hidden = false; s.style.display = ''; s.innerHTML = NK.stripChips(cards, dec).map(([k, l]) => `<button type="button" data-nv="${k}" aria-pressed="${k === v}">${esc(l)}</button>`).join('') + '<button type="button" data-nv="saved" title="Saved Prompts: reuse or send in one click">📌 Saved Prompts</button>';
+  panes.style.display = v === 'full' ? '' : 'none'; box.hidden = false; box.style.display = v === 'full' ? 'none' : '';
+  const card = (label, text, i, send = true) => `<div class="ncard"><div class="nh"><b title="${esc(label)}">${esc(NV.trunc(label, 60))}</b><button type="button" data-cp="${i}">Copy</button>${send ? `<button type="button" data-send="${i}" title="Put it in the AI task box">Send to AI</button>` : ''}</div><pre>${esc(text)}</pre></div>`;
+  if (v === 'prompts') { S.ncards = cards.map(c => c.text); box.innerHTML = cards.map((c, i) => card(c.kind === 'code' ? '⌨ ' + c.label : '💬 ' + NV.trunc(NK.promptHead(c.text) || c.text.split('\n')[0], 60), c.text, i)).join('') || '<p class="muted">No prompts or code blocks in this note.</p>'; }
+  if (v === 'decisions') { const items = [...dec.sections.map(x => [x.title, x.text]), ...(dec.tasks.length ? [['Action items', dec.tasks.map(t => `- [${t.done ? 'x' : ' '}] ${t.text}`).join('\n')]] : [])]; S.ncards = items.map(x => x[1]); box.innerHTML = items.map(([h, t], i) => card(h, t, i, false)).join('') || '<p class="muted">No decisions, takeaways, last reply or action items found.</p>'; }
+}
+const sendToAI = t => { S.card.task = t; S.card.proj = null; S.card.dest = null; drawer('ai'); };
+$('#nstrip').onclick = e => { const b = e.target.closest('[data-nv]'); if (!b) return; if (b.dataset.nv === 'saved') return savedPromptsUI(); S.nview = b.dataset.nv; paintStrip(); };
+$('#ncards').onclick = async e => { const b = e.target.closest('[data-cp],[data-send]'); if (!b) return; const t = S.ncards[+(b.dataset.cp ?? b.dataset.send)]; if (b.dataset.cp !== undefined) return toast(await copy(t) ? 'Copied.' : 'Copy blocked by the browser.'); sendToAI(t); };
+async function savedPromptsUI() {
+  const all = NK.savedPrompts(S.vault ? S.vault.files.values() : []); let list = all;
+  await modal(`<form method="dialog" class="palx"><h3>📌 Saved Prompts</h3><input id="spq" placeholder="Filter prompts…" style="width:100%" aria-label="Filter prompts" autofocus><div id="spl" style="max-height:55vh;overflow:auto;margin-top:6px"></div><p class="muted" style="font-size:12px">From Prompts/, notes tagged #prompt and prompt code blocks.</p><p style="text-align:right"><button value="">Close</button></p></form>`, d => {
+    const paint = () => { $('#spl', d).innerHTML = list.slice(0, 100).map((p, i) => `<div class="ncard"><div class="nh"><b title="${esc(p.path)}">${esc(NV.trunc(p.title, 40))}</b><button type="button" data-cp="${i}">Copy</button><button type="button" class="pri" data-send="${i}">Send to AI</button></div><small class="muted">${esc(NV.trunc(p.text.replace(/\s+/g, ' '), 140))}</small></div>`).join('') || '<p class="muted">No saved prompts yet. Put prompts in a Prompts/ folder, tag a note #prompt, or fence one as a prompt block.</p>'; };
+    $('#spq', d).oninput = e => { const q = e.target.value.toLowerCase(); list = all.filter(p => (p.title + ' ' + p.text).toLowerCase().includes(q)); paint(); };
+    $('#spl', d).onclick = async e => { const b = e.target.closest('[data-cp],[data-send]'); if (!b) return; e.preventDefault(); const p = list[+(b.dataset.cp ?? b.dataset.send)]; if (b.dataset.cp !== undefined) return toast(await copy(p.text) ? 'Copied.' : 'Copy blocked by the browser.'); d.close(); sendToAI(p.text); };
+    paint();
+  });
 }
 // Two-click navigation: section chips (click 1 = list, click 2 = note) and a breadcrumb with Home/Back on every note
 function paintNav() {
@@ -184,7 +245,7 @@ async function toolsUI() {
   if (S.store.kind !== 'bridge' && S.vault.files.has('Feeds/source_calibration.json')) try { calibration = JSON.parse(await S.store.read('Feeds/source_calibration.json')); } catch { /* none yet */ }
   const st = { rules: TL.ruleCount(files), calibration, hasCalibration: S.vault.files.has('Feeds/source_calibration.json'), bot: TL.botStatus(S.vault.files.values()), sessions: TL.sessionStatus(S.vault.files.values()), plugins: TL.pluginStatus(S.vault.files.values()) };
   const CMD = { 'copy-resume': 'nexus-resume', 'copy-cloud': 'nexus-cloud', 'copy-learn': 'python -m bot_pipeline.outcome_learner .' };
-  await modal(`<form method="dialog" class="tools"><h3>Tools</h3>${QK.gridHTML(esc)}${TL.toolsHTML(st, esc)}<div class="trow"><button value="">Close</button></div></form>`, d => d.addEventListener('click', async e => {
+  await modal(`<form method="dialog" class="tools"><h3>Tools</h3><div class="trow"><button type="button" data-act="view:graph">🕸 Graph</button><button type="button" data-act="view:settings">⚙ Settings</button></div>${QK.gridHTML(esc)}${TL.toolsHTML(st, esc)}<div class="trow"><button value="">Close</button></div></form>`, d => d.addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return; e.preventDefault(); const a = b.dataset.act;
     if (CMD[a]) return toast((await copy(CMD[a])) ? 'Copied: ' + CMD[a] : 'Copy failed');
     if (a === 'copy-video') { const u = d.querySelector('#tvurl').value.trim(); if (!/^https?:\/\//.test(u)) return toast('Paste an http(s) URL first'); const c = `python .github/scripts/video_digest.py --vault . "${u.replace(/"/g, '')}"`; return toast((await copy(c)) ? 'Copied digest command' : 'Copy failed'); }
@@ -192,6 +253,7 @@ async function toolsUI() {
     if (a === 'arena') return runArenaUI();
     if (a === 'improve') return evolveUI();
     if (a === 'collect') return show('collect');
+    if (a.startsWith('view:')) return show(a.slice(5));
     if (a.startsWith('open:')) { const p = a.slice(5); return S.vault.files.has(p) ? openNote(p) : toast('Not found: ' + p); }
     if (a.startsWith('folder:')) return setFolder(a.slice(7));
     if (a === 'latest-session') { const h = NV.hubFor('Sessions', S.vault.files); return h ? openNote(h) : toast('No sessions yet'); }
@@ -199,7 +261,7 @@ async function toolsUI() {
     if (a === 'kill') { const p = 'Trading/Kill-Switch.md', t = TL.killNote(!st.bot.paused), mt = await S.store.write(p, t); S.vault.put(p, t, mt); return toast(st.bot.paused ? 'Trading resumed' : 'Trading paused: risk guard blocks every order'); }
   }));
 }
-document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#secs [data-tools]')) toolsUI(); });
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#secs [data-tools], #navtools')) toolsUI(); });
 document.addEventListener('click', e => { const t = e.target.closest && e.target.closest('#secs [data-sec], #secs [data-graph], #crumbs [data-folder], #crumbs [data-home], #crumbs [data-back]'); if (!t) return;
   if (t.dataset.graph !== undefined) show('graph'); else if (t.dataset.sec) { setFolder(t.dataset.sec); const h = NV.hubFor(t.dataset.sec, S.vault.files); if (h) openNote(h); }
   else if (t.dataset.folder !== undefined) setFolder(t.dataset.folder); else if (t.dataset.home !== undefined) setFolder('');
@@ -211,7 +273,7 @@ $('#bside').onclick = () => $('#side').classList.toggle('closed');
 async function openNote(path) {
   if (S.dirty) await saveNow();
   const f = S.vault.files.get(path); if (!f) return toast('Note not found.');
-  if (S.cur && S.cur !== path) (S.hist = S.hist || []).push(S.cur); S.cur = path; S.base = f.mtime; S.dirty = false; ed.value = f.text; $('#ttl').textContent = path; paintNav(); paintEmpty(); paintPreview(); tree(); drawer(S.drawer);
+  if (S.cur && S.cur !== path) (S.hist = S.hist || []).push(S.cur); S.cur = path; S.base = f.mtime; S.dirty = false; ed.value = f.text; $('#ttl').textContent = path; S.nview = 'full'; paintNav(); paintEmpty(); paintPreview(); paintStrip(); tree(); drawer(S.drawer);
   if (innerWidth <= 768) $('#side').classList.add('closed'); setMode(S.mode);
 }
 function paintPreview() {
@@ -337,7 +399,7 @@ async function conflict(path, mine) {
   tree();
 }
 const trashCopy = p => '_trash/' + p.replace(/\//g, '__').replace(/\.md$/, '') + '.disk.' + Date.now() + '.md';
-async function resync() { const cur = S.cur; await S.vault.load(); await loadProjMap(); await loadMeta(); filters(); tree(); if (cur && S.vault.files.has(cur)) { S.cur = cur; } }
+async function resync() { const cur = S.cur; await S.vault.load(); await loadProjMap(); await loadMeta(); filters(); tree(); simpleRefresh(); if (cur && S.vault.files.has(cur)) { S.cur = cur; } }
 let polling = false;
 async function poll() {
   if (polling || S.state !== 'ready' || document.hidden || S.view === 'settings' && false) return; polling = true;
@@ -396,27 +458,126 @@ const configured = () => [...AI.availableProviders(S.session, AI.cfg.get())];
 const avail = () => AI.availableProviders(S.session, AI.cfg.get());
 S.ag = G.load(localStorage); S.run = null; S.prevDiag = null; S.step = null; S.running = false; S.dry = false; S.arena = { on: false, open: false, stage: '', round: '', track: 'Idle' };
 const agSave = () => G.save(localStorage, S.ag);
+// AI card: Task + Project / Target / Destination pills. proj/dest null = follow the guess (open note, task words, resolver).
+S.card = { task: '', proj: null, dest: null, target: localStorage.getItem('nx-target') || AK.DEFAULT_TARGET };
+function cardState() {
+  const opts = S.vault ? AK.projectOptions(S.vault.files.keys()) : [], pi = projInfo();
+  const f = S.cur && S.vault.files.get(S.cur), linked = f ? f.links.map(l => S.vault.resolve(l).path).filter(Boolean) : [];
+  const proj = S.card.proj ?? AK.guessProject(opts, S.cur || '', S.card.task, pi ? pi.path : '', linked), dest = S.card.dest ?? AK.destDefault(proj), tgt = AK.targetById(S.card.target);
+  return { opts, proj, dest, tgt, mode: AK.runMode(tgt, avail()) };
+}
+const destFolder = d => d === 'Preview' || d === 'current-note-preview' ? null : d === 'inbox-ai-sync' ? '_inbox/ai-sync' : d;
+const taskBody = () => { const t = S.card.task.trim(), note = splitFM(ed.value).body; return t ? `Task:\n${t}\n\nOpen note (${S.cur}):\n${note}` : `Task / note:\n${note}`; };
+function paintRun() {
+  const r = $('#rrun'); if (!r) return; const cs = cardState(), arena = S.arena.on;
+  r.textContent = '▶ ' + (cs.mode === 'api' ? (arena ? 'Run Arena' : 'Run') + ' on ' + cs.tgt.label : cs.mode === 'mcp' ? `Copy for ${cs.tgt.label}${arena ? ' (Arena)' : ''}` : cs.mode === 'missing' ? 'Run on Local Ollama' : `Open ${cs.tgt.label} & Copy${arena ? ' (Arena)' : ''}`);
+  r.title = cs.mode === 'api' ? 'This app calls the model; the stage bar below is live' : cs.mode === 'mcp' ? 'Copies a prompt that reads the vault through the nexus-vault MCP tools' : cs.mode === 'missing' ? 'Ollama is not running' : 'Copies the prompt and opens the chat tab; you paste it there';
+  r.disabled = cs.mode === 'missing';
+  const rec = $('#rrec'); if (rec) { rec.innerHTML = cs.mode === 'missing' ? '<span class="muted">Ollama is not running: start it, or pick another Target.</span> <button id="rset">Set up a provider</button>' : ''; const st = $('#rset'); if (st) st.onclick = () => show('settings'); }
+}
+// One Run button: the app runs the model itself (API key or picked Ollama), or hands the prompt to a chat tab / MCP app.
+async function runCard() {
+  const cs = cardState(), arena = S.arena.on, rec = $('#rrec'), say = h => { if ($('#rrec')) $('#rrec').innerHTML = h; };
+  if (cs.mode === 'api') return arena ? runArenaUI() : runTask();
+  if (cs.mode === 'cloud') return cloudSession(cs);
+  if (cs.mode === 'missing') return toast('Ollama is not running. Start it, or pick another Target.', 6000);
+  await saveNow(); const { pack } = currentPlan(), task = S.card.task.trim() || splitFM(ed.value).body.trim(), x = extraCtx(), file = cs.dest !== 'Preview' ? ' File the answer to ' + AK.destLabel(cs.dest) + '.' : '';
+  if (cs.mode === 'mcp') return cliHandoff(cs, AI.mcpPrompt(S.cur, arena ? AK.arenaPrompt(task) : task) + (x ? '\n\n' + x : '') + file);
+  // Chat tab: copy, queue for the companion extension, wait ~1.5 s for its ack; otherwise open the site in the default browser.
+  const ctx = [AI.packetText(pack), x].filter(Boolean).join('\n\n'), t = (arena ? AK.arenaPrompt(task, ctx) : AK.chatPrompt(task, ctx)) + file, copied = await copy(t);
+  say(`<span class="muted">Sending to ${esc(cs.tgt.label)}…</span>`); let st = 'none', q = null;
+  if (S.session) try { q = await j('/api/handoff', { site: cs.tgt.id, text: t }); if (q.extension) st = await AK.waitAck(() => j('/api/handoff/status?id=' + q.id)); } catch { /* bridge down: open the site */ }
+  if (q && st !== 'delivered') j('/api/handoff/cancel', { id: q.id }).catch(() => {});
+  if (st !== 'delivered') { if (!copied) return handoff(pack, 'copy'); await openExternal(cs.tgt.web); }
+  S.arena.track = 'Idle'; renderPlan(); say(`<span class="${st === 'delivered' ? 'ok' : 'muted'}">${esc(AK.deliveryText(st, cs.tgt.label))}</span>`);
+  toast(st === 'delivered' ? `Delivered to your open ${cs.tgt.label} tab${arena ? ' (Arena prompt)' : ''}: review it and press Send.` : `Copied to clipboard & opened ${cs.tgt.label.replace(/ Chat$/, '')} — press Ctrl+V`, 7000);
+}
+// Desktop webview has no shell access: the bridge opens allow-listed chat sites in the default browser.
+async function openExternal(url) { if (S.platform === 'desktop-tauri' && S.session) { try { await j('/api/open', { url }); return; } catch { /* fall back */ } } window.open(url, '_blank', 'noopener'); }
+// CLI target: write the packet to _handoff/ (the bridge's existing run queue) and copy a one-line command; Run now goes through /api/run.
+async function cliHandoff(cs, text) {
+  const tool = AK.cliTool(cs.tgt.id), rel = `_handoff/${C.safeName(S.cur.split('/').pop().replace(/\.md$/, ''))}-${tool}-${Date.now()}.md`;
+  try { checkPath(rel); const mt = await S.store.write(rel, text); S.vault.put(rel, text, mt); } catch (e) { return toast(e.message, 6000); }
+  const cmd = AK.cliCommand(cs.tgt.id, S.session && S.store.kind === 'bridge' ? S.session.vaultPath : '', rel), ok = await copy(cmd), bridge = S.session && S.store.kind === 'bridge';
+  const r = $('#rrec'); if (r) { r.innerHTML = `<span class="muted">Wrote ${esc(rel)}. ${ok ? 'Command copied' : 'Copy this command'}:</span><pre class="cfg">${esc(cmd)}</pre>${bridge ? `<button id="rrunb" title="The bridge runs ${esc(tool)} on this file in the vault folder">Run now via bridge…</button>` : ''}`;
+    const b = $('#rrunb'); if (b) b.onclick = async () => { if (await modal(`<form method="dialog"><h3>Run ${esc(tool)}?</h3><p>The bridge runs ${esc(tool)} on <code>${esc(rel)}</code> in your vault folder. It can read and change vault files.</p><p style="text-align:right"><button value="">Cancel</button> <button value="go" class="pri">Run</button></p></form>`) !== 'go') return;
+      try { const o = await j('/api/run', { tool, file: rel, confirm: true }); await modal(`<form method="dialog"><h3>${esc(tool)} finished (exit ${o.code})</h3><pre class="cfg">${esc((o.stdout || o.stderr || '').slice(-3000))}</pre><button>Close</button></form>`); } catch (e) { toast(e.message, 7000); } }; }
+  toast(ok ? `Command copied: paste it in a terminal to start ${cs.tgt.label} on the handoff file.` : 'Clipboard blocked: copy the command shown under Run.', 7000);
+}
+async function newProjectFlow() {
+  const v = await modal(`<form method="dialog"><h3>New project or area</h3><label>Name <input id="npn" autofocus style="width:100%" maxlength="60"></label><p style="text-align:right"><button value="">Cancel</button> <button value="Areas">Area</button> <button value="Projects" class="pri">Project</button></p></form>`, d => d.querySelector('form').addEventListener('submit', () => { d._n = d.querySelector('#npn').value; }));
+  const name = AK.safeFolder(dlg._n || ''); if (!v || !name) return;
+  const h = AK.hubNote(v, name); if (!S.vault.files.has(h.path)) { try { checkPath(h.path); const mt = await S.store.write(h.path, h.text); S.vault.put(h.path, h.text, mt); filters(); tree(); } catch (e) { return toast(e.message, 6000); } }
+  S.card.proj = v + '/' + name; S.card.dest = null; drawer('ai');
+}
+// ---------- Prompt & Note Studio (Capture composer, Explore strip + merge tray, Run launcher) ----------
+const SX = SUI.create({ S, $, $$, esc, toast: (...a) => toast(...a), copy: t => copy(t), modal: (...a) => modal(...a), j: (...a) => j(...a), sendToAI: t => sendToAI(t), cardState: () => cardState(),
+  filters: () => filters(), tree: () => tree(), manifestSoon: () => manifestSoon(), show: v => show(v), rerunUI: () => runUI(), refreshReader: () => S.cur && S.view === 'universe' && uRead(S.cur) });
+SX.paintTray();
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-add]'); if (!b) return; e.preventDefault(); e.stopPropagation(); SX.addToTray(b.dataset.add); });
+// ---------- Run tab: Send to AI + Stock Agent (PAPER) ----------
+const RUN_AIS = ['claude', 'chatgpt', 'gemini', 'grok', 'claude-code'];   // never Ollama here
+const reAI = () => S.view === 'run' ? runUI() : drawer('ai');
+const stockLine = sa => !sa ? 'No Stock Agent run yet. Run it once: it checks the account, reads the market regime and the MemLabs stacker output, then passes 5 safety gates. Paper only.'
+  : `Last run ${new Date(sa.run_at).toLocaleString()}: ${sa.mode === 'paper' ? 'paper account' : sa.mode} · market regime ${sa.regime || 'unknown'} · ${sa.orders && sa.orders.length ? sa.orders.length + ' paper order(s): ' + sa.orders.map(o => `${o.side} ${o.symbol} $${o.notional} (${o.status})`).join(', ') : 'no orders (every gate must pass)'}.`;
+// Run tab Stock Agent card: PAPER MODE / LIVE ARMED badge + paper and live equity when keys are connected (checked at most once a minute).
+async function stockModeLoad() {
+  if (!S.session) return; const paint = () => { const m = $('#stmode'), e = $('#steq'); if (m) m.innerHTML = BK.modeBadge(S.alp, esc); if (e) e.innerHTML = S.alp && S.alp.test ? BK.equityLine(S.alp.test, esc) : ''; };
+  try { S.alp = { ...(S.alp || {}), ...(await j('/api/alpaca/status', {})) }; paint(); if (!S.alp.test || Date.now() - (S.alp.testAt || 0) > 60000) { if (S.alp.paper.configured || S.alp.live.configured) { S.alp.test = await j('/api/alpaca/test', {}); S.alp.testAt = Date.now(); paint(); } } } catch { /* badge stays on the safe default */ }
+}
+async function runUI() {
+  const box = $('#run'); if (!box) return;
+  if (S.state !== 'ready') { box.innerHTML = '<div class="empty">Open a vault first.<p><button class="pri" id="rbset">Open Settings</button></p></div>'; return; }
+  if (!RUN_AIS.includes(S.card.target)) S.card.target = 'claude';
+  S.drawer = null; $('#drawer').classList.remove('on'); $('#drawer').innerHTML = '';   // one AI card on screen, so its ids stay unique
+  let f = null; try { f = JSON.parse(await S.store.read('Feeds/bot_signals_latest.json')); } catch { /* no runs yet */ }
+  const sa = f && f.stock_agent;
+  box.innerHTML = `<h2>Run <button type="button" class="upill" data-refresh title="Re-fetch notes, indexes and feeds">⟳ Refresh</button></h2><div class="runcards">${SX.runCardHTML()}<section class="card"><h3>Send to AI</h3><div id="runai"></div></section>
+   <section class="card" id="stockcard"><h3>Stock Agent <span id="stmode">${BK.modeBadge(S.alp, esc)}</span></h3><p id="steq" class="muted" aria-live="polite"></p><p>${esc(stockLine(sa))}</p>
+   <p><button class="pri runbig" data-quick="stock" title="Runs stock_agent.py in paper mode: account, regime, MemLabs stacker signal, 5 gates">▶ Run Stock Agent</button></p>
+   <details><summary>Details ▾</summary><pre class="cfg">${esc(sa ? JSON.stringify(sa, null, 1) : 'No trace yet: the Run button shows the full trace and gates.')}</pre></details></section></div>`;
+  aiDrawer($('#runai'), ''); SX.wireRunCard(box); stockModeLoad();
+}
 function aiDrawer(d, close) {
   const c = AI.cfg.get(), pack = AI.contextPack(S.vault, S.cur, c.budget), list = S.ag.agents.filter(a => a.enabled);
   if (!S.run || !list.find(a => a.id === S.run.agentId)) { const a = list[0]; S.run = a ? { agentId: a.id, difficulty: a.defaultDifficulty, effort: a.effort } : null; }
   const opt = (arr, v) => arr.map(x => `<option ${x === v ? 'selected' : ''}>${x}</option>`).join('');
-  d.innerHTML = close + `<h4>Task runner</h4>` + (!S.session ? '<p class="muted">AI calls need the local bridge. Handoff copy works without it. <button id="rbset">Open Settings</button></p>' : '') + (c.zeroKey ? `<p class="pill" title="Settings → AI connections">Zero-Key Mode · ${avail().has('ollama') ? 'local Ollama runs this; ' : 'no local model running; '}other work goes to your apps below</p>` : '') + (S.run ? `<div class="card">
+  const cs = cardState(), pill = (name, items, cur) => `<div class="pills" role="radiogroup" aria-label="${name}">${items.map(([v, l, tip]) => `<button type="button" class="pl${v === cur ? ' on' : ''}" role="radio" aria-checked="${v === cur}" data-${name}="${esc(v)}" title="${esc(tip || l)}">${esc(NV.trunc(l, 24))}</button>`).join('')}</div>`;
+  const dests = AK.destOptions(cs.proj, cs.opts), more = dests.slice(3);
+  d.innerHTML = close + `<h4>AI / Arena</h4>` + (!S.session ? '<p class="muted">The app calls models only through the local bridge; chat tabs and MCP apps work without it. <button id="rbset">Open Settings</button></p>' : '') + `<div class="card aicard">
+    <textarea id="rtask" rows="3" aria-label="Task" placeholder="Task (empty: the open note is the task)">${esc(S.card.task)}</textarea>
+    <div class="prow"><span class="plab">Project</span>${pill('proj', [['', 'None'], ...cs.opts.map(o => [o.path, o.name, o.path]), ['+new', '+ New', 'New project or area']], cs.proj)}</div>
+    <div class="prow"><span class="plab">Target</span>${pill('tgt', (d.id === 'runai' ? AK.TARGETS.filter(t => RUN_AIS.includes(t.id)) : AK.TARGETS).map(t => [t.id, t.label, t.kind === 'mcp' ? t.label + ' over the nexus-vault MCP server' : t.kind === 'local' ? 'Runs on local Ollama (only when picked here)' : t.label + ': the app calls it when a key is set, else copies the prompt and opens the tab']), cs.tgt.id)}</div>
+    <div class="prow"><span class="plab">Save to</span>${pill('dest', dests.slice(0, 3).map(x => [x, AK.destShort(x), x === 'Preview' ? 'Show the answer here; file nothing' : x + '/']), cs.dest)}${more.length ? `<select id="rdmore" aria-label="Other destination" title="Other project or area"><option value="">Other…</option>${more.map(x => `<option ${x === cs.dest ? 'selected' : ''} value="${esc(x)}">${esc(NV.trunc(x, 32))}</option>`).join('')}</select>` : ''}</div>
+    <button class="pri runbig" id="rrun"></button> <span id="rrec" aria-live="polite"></span>
+    <div id="atrack">${AR.trackHTML(S.arena.track, S.arena.round)}</div>` + (S.run ? `<details id="ropts" ${S.optsOpen ? 'open' : ''}><summary>Options ▾</summary>
     <label>Agent <select id="rag" style="width:100%">${list.map(a => `<option value="${esc(a.id)}" ${a.id === S.run.agentId ? 'selected' : ''}>${esc(a.name)} (${a.role})</option>`).join('')}</select></label>
-    <div style="display:flex;gap:6px;margin:6px 0"><label style="flex:1"><b>Effort</b><br><select id="reff" style="width:100%">${opt(G.EFFORTS, S.run.effort)}</select></label><label style="flex:1">Difficulty<br><select id="rdif" style="width:100%">${opt(G.DIFFS, S.run.difficulty)}</select></label></div>
-    <div id="tele" class="telewrap"></div><div id="stepper"></div><div id="spay" aria-live="polite"></div><p id="rexp" class="muted" style="font-size:12px" aria-live="polite"></p><div style="overflow:auto"><div id="rdiag"></div></div><div id="atrack">${AR.trackHTML(S.arena.track, S.arena.round)}</div><button id="rbig" title="Show the diagram at full size">⤢ Enlarge diagram</button><details open><summary>Text summary</summary><div id="rtab"></div></details>
-    <button class="pri" id="rrun">▶ Run</button> <span id="rrec"></span> <label title="At High or Max effort the diagram highlights the Arena branch; you still start it with Run Arena…"><input type="checkbox" id="rarenaon" ${S.arena.on ? 'checked' : ''}> Arena at High/Max</label> <button id="rarena" title="Several variants compete: attack, defend, judge. Costs many model calls.">🏟 Run Arena…</button> <span class="pill" id="ctxpill"></span> <span class="muted" id="metahint" aria-live="polite"></span><br><label title="Adds up to 3 short excerpts from your archived chats and CLI sessions"><input type="checkbox" id="rhist" ${c.useHistory ? 'checked' : ''}> Include relevant past conversations</label></div>` : '<p class="muted">No enabled agents. Add one in Settings → Agents.</p>') + `<div id="aiout"></div>
-    <div id="feedbox"></div><h4>Handoff</h4><button id="hpv">Preview packet…</button> <button id="hmcp" title="For Claude Desktop, Claude Code, Codex or Gemini CLI with the vault MCP server added">Copy prompt for my MCP app</button>
-    <h4>Open in web app</h4><div style="display:flex;flex-wrap:wrap;gap:6px">${Object.entries(AI.PROVIDERS).filter(([, v]) => v.web).map(([k, v]) => `<button data-w="${k}">${esc(v.label.split(' ')[0])}</button>`).join('')}</div>
-    <p class="muted" style="font-size:12px">Copies the packet, then opens the site. You paste it yourself; nothing is injected.</p>
-    <h4>Agent file</h4><button id="hfile">Write _handoff file…</button>`;
-  $('#hpv').onclick = () => handoff(pack, 'copy'); $('#hmcp').onclick = async () => toast(await copy(AI.mcpPrompt(S.cur) + (extraCtx() ? '\n\n' + extraCtx() : '')) ? 'Copied. Paste it into your MCP-connected app.' : 'Clipboard blocked.', 5000); $$('[data-w]', d).forEach(b => b.onclick = () => handoff(pack, b.dataset.w)); $('#hfile').onclick = () => handoff(pack, 'file');
+    <div style="display:flex;gap:6px;margin:6px 0"><label style="flex:1"><b>Effort gate</b><br><select id="reff" style="width:100%">${opt(G.EFFORTS, S.run.effort)}</select></label><label style="flex:1">Difficulty<br><select id="rdif" style="width:100%">${opt(G.DIFFS, S.run.difficulty)}</select></label></div>
+    <label title="Run becomes an Arena: variants are spawned, attacked, defended and judged"><input type="checkbox" id="rarenaon" ${S.arena.on ? 'checked' : ''}> Arena tournament (Spawn → Attack → Defend → Judge)</label><br>
+    <label title="Adds up to 3 short excerpts from your archived chats and CLI sessions"><input type="checkbox" id="rhist" ${c.useHistory ? 'checked' : ''}> Include relevant past conversations</label><br>
+    <span class="pill" id="ctxpill"></span> <span class="muted" id="metahint" aria-live="polite"></span>
+    <div id="tele" class="telewrap"></div><div id="stepper"></div><div id="spay" aria-live="polite"></div><p id="rexp" class="muted" style="font-size:12px" aria-live="polite"></p><div style="overflow:auto"><div id="rdiag"></div></div><button id="rbig" title="Show the diagram at full size">⤢ Enlarge diagram</button><details open><summary>Text summary</summary><div id="rtab"></div></details>
+    <p><button id="hfile" title="Write the context packet to _handoff/ for a local agent">Write _handoff file…</button></p></details>` : '<p class="muted">No enabled agents. Add one in Settings → Agents.</p>') + `</div><div id="aiout"></div><div id="feedbox"></div>`;
+  $('#hfile') && ($('#hfile').onclick = () => handoff(pack, 'file')); $('#rrun').onclick = runCard; $('#rbset') && ($('#rbset').onclick = () => show('settings'));
+  $('#rtask').oninput = e => { S.card.task = e.target.value; if (S.card.proj == null) { clearTimeout(S.card.t); S.card.t = setTimeout(() => { if (cardState().proj !== cs.proj) reAI(); }, 600); } };
+  d.querySelector('.aicard').addEventListener('click', async e => {
+    const b = e.target.closest('[data-proj],[data-tgt],[data-dest]'); if (!b) return;
+    if (b.dataset.proj === '+new') return newProjectFlow();
+    if (b.dataset.proj !== undefined) { S.card.proj = b.dataset.proj; S.card.dest = null; }
+    if (b.dataset.tgt) { S.card.target = b.dataset.tgt; localStorage.setItem('nx-target', b.dataset.tgt); S.prevDiag = null; }
+    if (b.dataset.dest) S.card.dest = b.dataset.dest;
+    reAI();
+  });
+  $('#rdmore') && ($('#rdmore').onchange = e => { if (e.target.value) { S.card.dest = e.target.value; reAI(); } });
+  $('#ropts') && ($('#ropts').ontoggle = e => { S.optsOpen = e.target.open; });
+  paintRun();
   if (S.run) {
     const sync = () => { S.run.effort = $('#reff').value; S.run.difficulty = $('#rdif').value; renderPlan(); };
     $('#spay').onchange = e => { if (e.target.id === 'sdry') { S.dry = e.target.checked; renderPlan(); } };
     $('#stepper').onclick = e => { const b = e.target.closest('[data-stage]'), f = e.target.closest('#sfollow'); if (b) S.step = S.step === +b.dataset.stage ? null : +b.dataset.stage; else if (f) S.step = null; else return; renderPlan(); };
     $('#stepper').onkeydown = e => { if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; e.preventDefault(); const cur = S.step != null ? S.step : ST.liveStage({ running: !!S.running, arenaStage: S.arena.stage }); S.step = ST.step(cur, e.key === 'ArrowRight' ? 1 : -1); renderPlan(); const b = $(`#stepper [data-stage="${S.step}"]`); b && b.focus(); };
     $('#rag').onchange = e => { const a = G.byId(S.ag, e.target.value); S.run = { agentId: a.id, difficulty: a.defaultDifficulty, effort: a.effort }; $('#reff').value = a.effort; $('#rdif').value = a.defaultDifficulty; renderPlan(); };
-    $('#rbig').onclick = () => modal(`<form method="dialog"><h3>Routing diagram</h3><div style="overflow:auto">${$('#rdiag').innerHTML}</div><p style="text-align:right"><button autofocus>Close</button></p></form>`); $('#reff').onchange = sync; $('#rdif').onchange = sync; $('#rhist').onchange = e => { const n = AI.cfg.get(); n.useHistory = e.target.checked; AI.cfg.set(n); }; $('#rrun').onclick = runTask; $('#rarena').onclick = runArenaUI; $('#rarenaon').onchange = e => { S.arena.on = e.target.checked; renderPlan(); }; renderPlan();
+    $('#rbig').onclick = () => modal(`<form method="dialog"><h3>Routing diagram</h3><div style="overflow:auto">${$('#rdiag').innerHTML}</div><p style="text-align:right"><button autofocus>Close</button></p></form>`); $('#reff').onchange = sync; $('#rdif').onchange = sync; $('#rhist').onchange = e => { const n = AI.cfg.get(); n.useHistory = e.target.checked; AI.cfg.set(n); }; $('#rarenaon').onchange = e => { S.arena.on = e.target.checked; renderPlan(); }; renderPlan();
   }
   FD.feedPanel($('#feedbox'), { S, j, modal, toast, openNote, onState: () => { if (S.run) renderPlan(); } });
   if (S.aiOut) showAiOut();
@@ -445,7 +606,8 @@ async function loadProjMap() { try { S.pjmap = PJ.parseMap(await S.store.read(PJ
 function projInfo() { const f = S.cur && S.vault.files.get(S.cur), m = S.pjmap; if (!f || !m) return null; const k = PJ.classify(f, m); return k.slug ? { slug: k.slug, title: m.projects[k.slug].title, path: m.projects[k.slug].path, high: !!k.high, skills: m.projects[k.slug].skills.map(x => x.id) } : null; }
 function currentPlan() {
   const c = AI.cfg.get(), cp = G.contextPlan(S.run.effort, c.budget), pack = AI.contextPack(S.vault, S.cur, cp.budget, { links: cp.links, tags: cp.tags });
-  const plan = G.plan(S.ag, S.run.agentId, S.run, { avail: avail(), baseTokens: c.budget, notes: pack.used.length }); if (plan) { plan.arena = S.arena; plan.project = projInfo(); plan.feed = S.feed || null; }
+  const cs = cardState(), api = cs.mode === 'api', plan = G.plan(S.ag, S.run.agentId, S.run, { avail: avail(), baseTokens: c.budget, notes: pack.used.length, pin: api ? cs.tgt.provider : '', handoff: api ? '' : cs.tgt.label });
+  if (plan) { const pi = projInfo(); plan.arena = S.arena; plan.project = cs.proj ? { title: cs.proj.split('/')[1], path: cs.proj, high: true, skills: pi && pi.path === cs.proj ? pi.skills : [] } : null; plan.feed = S.feed || null; plan.destLabel = AK.destLabel(cs.dest); }
   return { plan, pack };
 }
 // Stage stepper: S.step = stage the user scrubbed to (null = follow the live run, if any). Highlights the matching diagram nodes via classes only.
@@ -460,8 +622,7 @@ function paintStepper(plan, pack) {
 function renderPlan() {
   const { plan, pack } = currentPlan(); if (!plan || !$('#rdiag')) return; const dg = G.diagramSVG(plan, S.prevDiag); S.prevDiag = dg.state;
   $('#rexp').textContent = plan.explanation; $('#rdiag').innerHTML = dg.svg; if ($('#atrack')) $('#atrack').innerHTML = AR.trackHTML(S.arena.track, S.arena.round); $('#rtab').innerHTML = G.tableHTML(plan); paintStepper(plan, pack); $('#ctxpill').textContent = pack.pill; const rec = S.meta && ML.recommendFromMeta(S.meta, { taskCategory: plan.task.category, difficulty: plan.task.difficulty, fallbackEffort: plan.task.effort }), mh = $('#metahint'); if (mh) mh.textContent = rec && rec.sampleCount ? `Meta-learner: ${rec.recommendedEffort} effort worked best here (${rec.reason}) Your choice still applies.` : '';
-  const noRoute = (plan.kids.length ? plan.kids : [plan.single]).some(n => !n.route.provider); $('#rrun').disabled = noRoute;
-  { const rec = $('#rrec'); if (rec) { rec.innerHTML = noRoute ? (AI.cfg.get().zeroKey ? '' : '<button id="rzk" class="pri">Use zero-key Ollama</button> ') + '<button id="rset">Set up a provider</button>' : ''; const z = $('#rzk'); if (z) z.onclick = () => { const n = AI.cfg.get(); n.zeroKey = true; AI.cfg.set(n); S.run = null; S.prevDiag = null; toast('Zero-Key Mode on: only local Ollama and your own apps are used.', 4500); drawer('ai'); }; const st = $('#rset'); if (st) st.onclick = () => show('settings'); } } $('#rrun').title = noRoute ? (AI.cfg.get().zeroKey ? 'Zero-Key Mode: start Ollama, or use the handoff buttons below to run this in your own app' : 'No provider available for this route: configure one in Settings or pin another') : '';
+  paintRun();
 }
 // Arena: bounded single-elimination tournament (see arena.js). Always asks first and shows the call estimate; High/Max effort defaults to more variants.
 async function historyExcerpts() {              // bounded: at most 3 excerpts; bridge FTS5 when available, else the in-browser scan
@@ -490,7 +651,7 @@ async function runArenaUI(q) {
   if (quick) { drawer('ai'); }
   const pipe = (st, line) => { const o = $('#aiout'); if (quick && o) o.innerHTML = QK.pipelineHTML(st, line, esc); };
   pipe(0, `Framing the task for ${n} variants (${rt.provider}/${rt.model})…`);
-  await saveNow(); const out = $('#aiout'), hx = [await historyExcerpts(), extraCtx(), await feedCtx("")].filter(Boolean).join('\n\n'), task = `${splitFM(ed.value).body}\n\nVault context:\n${AI.packetText(currentPlan().pack)}${hx ? '\n\n' + hx : ''}`, c = AI.cfg.get();
+  await saveNow(); const out = $('#aiout'), hx = [await historyExcerpts(), extraCtx(), await feedCtx("")].filter(Boolean).join('\n\n'), task = `${taskBody()}\n\nVault context:\n${AI.packetText(currentPlan().pack)}${hx ? '\n\n' + hx : ''}`, c = AI.cfg.get();
   const sys = 'You are a careful expert. Follow the format requested exactly.', t0 = Date.now();
   try {
     CV && CV.busy(true); const r = await AR.runArena({ task, n, seed: Date.now() % 100000, llm: (role, prompt) => AI.call(S.session, rt.provider, prompt, sys, false, { model: rt.model, maxTokens: rt.reasoning.maxTokens }),
@@ -498,9 +659,9 @@ async function runArenaUI(q) {
     try { const rl = await LP.loadRl(S.store); rl.rounds.push(...LP.rlFromArena(r.log, Date.now() - t0).map(x => ({ ...x, at: Date.now() }))); await LP.saveRl(S.store, rl); } catch { /* optional */ }
     logEpisode({ provider: rt.provider, model: rt.model, rounds: r.rounds, judgeScore: LP.arenaJudgeScore(r.log), roundMs: r.log.map(m => m.ms), markerMissing: r.unjudged > 0, latencyMs: Date.now() - t0 });
     const text = r.winner.sol, meta = AR.arenaMeta(r).join('\n'), md = AI.aiNote(text, { model: `${rt.provider}/${rt.model}`, parent: S.cur }).replace('\n---\n', '\n' + meta + '\n---\n');
-    const path = `_inbox/ai-sync/${C.safeName(S.cur.split('/').pop().replace(/\.md$/, ''))} arena ${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.md`;
+    const path = `${destFolder(cardState().dest) || '_inbox/ai-sync'}/${C.safeName(S.cur.split('/').pop().replace(/\.md$/, ''))} arena ${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.md`;
     const mt = await S.store.write(path, md); S.vault.put(path, md, mt);
-    S.aiOut = { text, provider: rt.provider, model: rt.model, parent: S.cur, saved: true, dest: 'inbox-ai-sync', agent: 'Arena' }; showAiOut();
+    S.aiOut = { text, provider: rt.provider, model: rt.model, parent: S.cur, saved: true, dest: destFolder(cardState().dest) || 'inbox-ai-sync', agent: 'Arena' }; showAiOut();
     const sum = `Arena done: ${r.n} variants, ${r.rounds} rounds, ${r.calls} calls${r.unjudged ? `, ${r.unjudged} match(es) the judge could not score (decided by default)` : ''}. Winner filed to <code>${esc(path)}</code>.`;
     out.insertAdjacentHTML('afterbegin', quick ? QK.pipelineHTML(4, '', esc) + `<p class="ok">${sum}</p><details><summary>Inspect Trace ▾</summary>${AR.bracketHTML(r)}</details>` : `<p class="ok">${sum}</p>` + AR.bracketHTML(r));
   } catch (e) { out.innerHTML = `<p class="er" role="alert">${esc(e instanceof TypeError ? 'Bridge not reachable.' : e.message)}</p>`; }
@@ -508,7 +669,7 @@ async function runArenaUI(q) {
 }
 async function runTask() {
   const out = $('#aiout'), { plan, pack } = currentPlan(); await saveNow(); const titles = [...S.vault.files.values()].map(f => f.title), parts = [], eff = plan.task.effort;
-  const hx = [await historyExcerpts(), extraCtx(), await feedCtx("")].filter(Boolean).join('\n\n'), body = `Task / note:\n${splitFM(ed.value).body}\n\nVault context:\n${AI.packetText(pack)}${hx ? '\n\n' + hx : ''}`, nodes = plan.kids.length ? plan.kids : [plan.single]; let last = null;
+  const hx = [await historyExcerpts(), extraCtx(), await feedCtx("")].filter(Boolean).join('\n\n'), body = `${taskBody()}\n\nVault context:\n${AI.packetText(pack)}${hx ? '\n\n' + hx : ''}`, nodes = plan.kids.length ? plan.kids : [plan.single]; let last = null;
   S.running = true; renderPlan(); CV && CV.busy(true); try {
     for (const n of nodes) {
       const r = n.route, label = `${n.item.name} → ${r.provider}/${r.model}`; out.innerHTML = `<p class="muted">Running ${esc(label)}…</p><pre style="white-space:pre-wrap"></pre>`; const pre = out.querySelector('pre');
@@ -517,14 +678,14 @@ async function runTask() {
       if (r.fallback && G.lowConfidence(text)) { out.innerHTML = `<p class="muted">Low-confidence answer; escalating to ${esc(r.fallback.provider)}/${esc(r.fallback.model)}…</p>`; text = await go(r.fallback); used = r.fallback; }
       parts.push(nodes.length > 1 ? `## ${n.item.name}\n\n${text.trim()}` : text.trim()); last = used;
     }
-    S.aiOut = { text: parts.join('\n\n'), provider: last.provider, model: last.model, parent: S.cur, saved: false, dest: plan.dest, agent: plan.agent.name }; showAiOut();
-    const c = AI.cfg.get(); if (plan.dest === 'inbox-ai-sync' && c.syncOn && (!c.syncFolder || S.cur.startsWith(c.syncFolder.replace(/\/$/, '') + '/'))) await aiSave();
+    S.aiOut = { text: parts.join('\n\n'), provider: last.provider, model: last.model, parent: S.cur, saved: false, dest: cardState().dest, agent: plan.agent.name }; showAiOut();
+    const c = AI.cfg.get(); if (destFolder(S.aiOut.dest) && c.syncOn && (!c.syncFolder || S.cur.startsWith(c.syncFolder.replace(/\/$/, '') + '/'))) await aiSave();
   } catch (e) { out.innerHTML = `<p class="er" role="alert">${esc(e instanceof TypeError ? 'Bridge not reachable.' : e.message)}</p>`; } finally { S.running = false; CV && CV.busy(false); renderPlan(); }
 }
 function showAiOut() {
   const o = S.aiOut, out = $('#aiout'); if (!out || !o) return; const sg = AI.suggestions(o.text, S.vault);
   out.innerHTML = `<div class="card"><pre style="white-space:pre-wrap;margin:0;max-height:260px;overflow:auto">${esc(o.text)}</pre><p class="muted">Suggested: ${sg.links.map(l => `[[${esc(l)}]]`).join(' ') || 'no links'} ${sg.tags.map(t => '#' + esc(t)).join(' ')}</p>
-   <button id="aicp">Copy</button> ${o.dest === 'current-note-preview' ? '' : o.saved ? '<span class="ok">Filed in vault</span>' : '<button class="pri" id="aisv">' + (o.dest === 'handoff-file' ? 'Write to _handoff/' : o.dest === 'current-note-preview' ? '' : 'File to vault') + '</button>'}</div>`;
+   <button id="aicp">Copy</button> ${o.dest === 'handoff-file' ? (o.saved ? '<span class="ok">Written</span>' : '<button class="pri" id="aisv">Write to _handoff/</button>') : !destFolder(o.dest) ? '' : o.saved ? '<span class="ok">Filed in ' + esc(destFolder(o.dest)) + '/</span>' : '<button class="pri" id="aisv">File to ' + esc(destFolder(o.dest)) + '/</button>'}</div>`;
   $('#aicp').onclick = async () => toast(await copy(o.text) ? 'Copied.' : 'Copy blocked by the browser.'); $('#aisv') && ($('#aisv').onclick = aiSave);
 }
 async function aiSave() {
@@ -533,7 +694,7 @@ async function aiSave() {
   if (o.dest === 'handoff-file') { const p = `_handoff/${C.safeName(o.parent.split('/').pop().replace(/\.md$/, ''))}-${Date.now()}.md`; const mt = await S.store.write(p, o.text); S.vault.put(p, o.text, mt); o.saved = true; showAiOut(); toast('Wrote ' + p); return; }
   if (c.appendToActive) { const f = S.vault.files.get(o.parent); await writeNote(o.parent, f.text.replace(/\s*$/, '') + `\n\n## AI refined prompt (${AI.model(c, o.provider)}, ${today()})\n\n${o.text.trim()}\n`); }
   else {
-    const title = C.safeName(o.parent.split('/').pop().replace(/\.md$/, '')), path = `_inbox/ai-sync/${title} ${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.md`;
+    const title = C.safeName(o.parent.split('/').pop().replace(/\.md$/, '')), path = `${destFolder(o.dest) || '_inbox/ai-sync'}/${title} ${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.md`;
     const mt = await S.store.write(path, md); S.vault.put(path, md, mt);
     // Knowledge spread: propose (never apply) reciprocal links in existing notes the AI referenced.
     const sg = AI.suggestions(o.text, S.vault), name = path.split('/').pop().replace(/\.md$/, '');
@@ -586,22 +747,30 @@ const drawGraph = () => canvasInit().draw();
 
 // ---------- collect ----------
 let cand = [], cskipped = [];
+const CAP_FOLDERS = ['Projects', 'Areas', 'Sessions', 'Trading'];
+const isLink = t => /^https?:\/\/\S+$/i.test(t);   // one token only: "see https://x" stays text
+const capFolder = t => /\b(stocks?|trad(e|es|ing)|tickers?|options?|earnings|spy|qqq|alpaca|form 4|insider)\b/i.test(t) ? 'Trading' : SC.looksLikeChat(t) ? 'Sessions' : /\b(project|build|ship|feature|bug|todo|deadline|launch)\b/i.test(t) ? 'Projects' : 'Areas';
 function collectUI() {
   const box = $('#collect'); if (S.state !== 'ready') { box.innerHTML = '<div class="empty">Open a vault first.<p><button id="cset" class="pri">Open Settings</button> <button id="cnotes">Back to Notes</button></p></div>'; $('#cset').onclick = () => show('settings'); $('#cnotes').onclick = () => show('notes'); return; }
   const have = new Set([...S.vault.files.values()].map(f => f.meta && f.meta.source_id).filter(Boolean));
-  box.innerHTML = `<h2>📥 Collect</h2><p class="muted">You always see a preview and destination before anything is written.</p>
-  <div class="card"><b>📋 Paste / Drop / Clip</b><label class="muted">Session source <select id="csource"><option value="">Infer from transcript or link</option><option value="chatgpt">ChatGPT</option><option value="gemini">Gemini</option></select></label><input id="ctitle" placeholder="Title (optional)" style="width:100%;margin:6px 0" aria-label="Title"><textarea id="ctext" placeholder="Paste text here…" style="width:100%;height:100px;background:var(--bg);border:1px solid var(--bd);border-radius:6px" aria-label="Pasted text"></textarea>
-   <p style="margin:6px 0"><button id="pgo" class="pri">Preview paste</button> <label class="pill filepick" title="Markdown, text, ZIP or conversations.json">📄 Choose or drop files…<input type="file" id="cfile" multiple accept=".md,.txt,.markdown,.json,.zip" aria-label="Choose files"></label></p>
-   <p style="margin:6px 0"><input id="curl" placeholder="https://… page or ChatGPT / Claude / Gemini / Grok share link" title="Chat share links become Sessions/ notes; other pages need the bridge" style="width:60%" aria-label="URL"> <button id="cgo">Clip</button> <button id="ccr" ${S.session ? '' : 'disabled'} title="Uses your local Crawl4AI server (optional) for JavaScript-heavy pages">Crawl4AI</button></p></div>
-  <details class="more"><summary>More import options ▸</summary>
-  <div class="card"><b>🗄 Chat history archive</b><br><span class="muted">Past conversations from ChatGPT or Claude exports (<code>conversations.json</code>, <code>projects.json</code>, or the export ZIP), Gemini Takeout activity, other JSON/Markdown threads. Filed as read-only notes in <code>_archive/&lt;provider&gt;/YYYY-MM/</code> and searchable with “Include archived chats”. Re-importing never duplicates.</span><br><br>
+  box.innerHTML = `<h2>Capture</h2>
+  <div class="card capbox">${SX.composerHTML()}<textarea id="ctext" placeholder="Type a note or prompt, paste an https link, or drop a file…" style="width:100%;height:120px" aria-label="Text, link or file"></textarea>
+   <div class="pills" id="cfold" role="radiogroup" aria-label="Folder">${[['', 'Auto'], ...CAP_FOLDERS.map(f => [f, f])].map(([v, l]) => `<button type="button" class="pl${(S.capFold || '') === v ? ' on' : ''}" role="radio" aria-checked="${(S.capFold || '') === v}" data-cf="${v}" title="${v ? 'Save in ' + v + '/' : 'Pick the folder from the text'}">${l}</button>`).join('')}<span class="muted" id="cauto" aria-live="polite"></span></div>
+   <p style="margin:6px 0"><button id="psave" class="pri" title="Saves a note or a prompt, clips a link, files a dropped file">Save Note</button> <button id="prefine" type="button" title="Rewrite a rough idea as a structured, low-token prompt (Before / After)">✨ Refine Prompt</button></p></div>
+  <details class="more"><summary>More ▾</summary>
+  <div class="card"><input id="ctitle" placeholder="Title (optional)" style="width:100%;margin:6px 0" aria-label="Title">
+   <p style="margin:6px 0"><input id="curl" placeholder="https://… page or ChatGPT / Claude / Gemini / Grok share link" title="Chat share links become Sessions/ notes; other pages need the bridge" style="width:60%" aria-label="URL"> <button id="cgo">Clip</button> <button id="ccr" ${S.session ? '' : 'disabled'} title="Uses your local Crawl4AI server (optional) for JavaScript-heavy pages">Crawl4AI</button></p>
+   <p style="margin:6px 0"><button id="pgo">Preview paste</button> <label class="pill filepick" title="Markdown, text, ZIP or conversations.json">📄 Choose or drop files…<input type="file" id="cfile" multiple accept=".md,.txt,.markdown,.json,.zip" aria-label="Choose files"></label> <label class="muted">Source <select id="csource"><option value="">Infer from transcript or link</option><option value="chatgpt">ChatGPT</option><option value="gemini">Gemini</option></select></label></p></div>
+  <div class="card"><b title="ChatGPT/Claude exports, Gemini Takeout; filed read-only in _archive/, never duplicated">🗄 Import chat history</b><br><br>
     <label>Treat generic files as <select id="aprov">${AC.archiveProviders.map(p => `<option>${p}</option>`).join('')}</select></label> <label><input type="checkbox" id="abr"> Include alternate ChatGPT branches</label><br><br><input type="file" id="carch" multiple accept=".json,.md,.txt,.zip" aria-label="Choose chat export files"></div>
   <div class="card" id="pullcard"></div>
   <div class="card" id="sessioncard"></div>
-  <div class="card"><b>🔖 Bookmarklet</b><br><span class="muted">Drag this to your bookmarks bar. On any page, select text and click it: Nexus opens with a preview before anything is saved.</span><br><br><a id="bkm" class="pill" draggable="true">＋ Send to Nexus</a></div></details>
+  <div class="card"><b>🔖 Bookmarklet</b> <span class="muted">Drag to bookmarks bar.</span><br><br><a id="bkm" class="pill" draggable="true">＋ Send to Nexus</a></div></details>
   <div id="cprev"></div>`;
   // Drop files anywhere on the Collect page: same path as the file picker.
-  box.ondragover = e => e.preventDefault(); box.ondrop = e => { e.preventDefault(); if (e.dataTransfer?.files?.length) $('#cfile').onchange({ target: { files: e.dataTransfer.files } }); };
+  box.ondragover = e => e.preventDefault(); box.ondrop = e => { e.preventDefault(); const fs = [...(e.dataTransfer?.files || [])]; if (!fs.length) return;
+    if (fs.every(f => /\.(md|txt|markdown)$/i.test(f.name) && f.size < 5e6)) return dropSave(fs);   // plain notes: saved straight away, no preview
+    $('#cfile').onchange({ target: { files: fs } }); };
   $('#bkm').href = K.bookmarklet(new URL('./', document.baseURI).href);
   const prev = () => {
     const el = $('#cprev'); if (!cand.length && !cskipped.length) { el.innerHTML = ''; return; }
@@ -662,9 +831,39 @@ function collectUI() {
       checkPath(p); const mt = await S.store.write(p, sn.text); S.vault.put(p, sn.text, mt); filters(); tree(); toast(`Session saved: ${p}`, 5000);
     } catch (e) { fail(e); }
   };
+  // Save Note: plain text and/or a title; an empty URL box is fine.
+  const saveNote = async () => { const n = NK.noteFromPaste({ title: $('#ctitle').value, text: $('#ctext').value, date: today() }); if (!n) return fail(new Error('Type a title or some text first.'));
+    try { const c = await C.fromText(n.name + '.md', n.text); let p = c.path.endsWith('.md') ? c.path : c.path + '.md'; for (let i = 2; S.vault.files.has(p); i++) p = c.path.replace(/(\.md)?$/, ` ${i}.md`); checkPath(p);
+      const mt = await S.store.write(p, c.text); S.vault.put(p, c.text, mt); filters(); tree(); manifestSoon(); $('#ctext').value = ''; $('#ctitle').value = ''; toast('Saved ' + p, 4000); show('notes'); openNote(p); } catch (e) { fail(e); } };
+  // Capture: one input. A lone https link is clipped (or kept as a link note when clipping fails), text is a note, chats become Sessions.
+  const writeIn = async (folder, name, text) => { const c = await C.fromText(name + '.md', text); let p = folder + '/' + c.path.split('/').pop().replace(/\.md$/, '') + '.md';
+    for (let i = 2; S.vault.files.has(p); i++) p = p.replace(/( \d+)?\.md$/, ` ${i}.md`); checkPath(p); const mt = await S.store.write(p, c.text); S.vault.put(p, c.text, mt); filters(); tree(); manifestSoon(); return p; };
+  // Visual snapshot card + referenced passages, each with Copy Quote / Open Source
+  const clipPreview = (p, tx, status) => { const fm = parseFM(splitFM(tx).fm || ''), cites = NK.clipCitations(tx), src = fm.source_url || '', dom = (() => { try { return new URL(src).hostname; } catch { return ''; } })();
+    $('#cprev').innerHTML = `<div class="card clipcard">${fm.snapshot ? `<img class="snap" data-asset="${esc(fm.snapshot)}" alt="Visual Snapshot">` : ''}<div><b title="${esc(fm.title || p)}">${esc(NV.trunc(String(fm.title || p).replace(/^"|"$/g, ''), 70))}</b><br><span class="muted">${esc(dom)} · ${esc(String(fm.captured_at || '').slice(0, 16).replace('T', ' '))} · <span class="badge">${esc(status || fm.status || '')}</span></span></div>
+      ${cites.length ? '<ol class="cites">' + cites.map(c => `<li><q>${esc(c.quote)}</q>${c.section ? ` <span class="muted">— ${esc(c.section)}</span>` : ''} <button data-cq="${esc(c.quote)}">Copy Quote</button> ${src ? `<a class="btn" href="${esc(src)}" target="_blank" rel="noopener noreferrer">Open Source</a>` : ''}</li>`).join('') + '</ol>' : '<p class="muted">No quotable passages found.</p>'}
+      <p><button data-open="${esc(p)}" class="pri">Open note</button></p></div>`;
+    $$('[data-cq]', $('#cprev')).forEach(b => b.onclick = () => copy(b.dataset.cq).then(ok => toast(ok ? 'Quote copied' : 'Copy failed'))); const ob = $('[data-open]', $('#cprev')); if (ob) ob.onclick = () => { show('notes'); openNote(ob.dataset.open); }; };
+  const smartSave = async () => { const t = $('#ctext').value.trim(); if (!t) return fail(new Error('Type, paste a link or drop a file first.'));
+    const folder = S.capFold || capFolder(t);
+    try { let p;
+      if (isLink(t)) { if (SC.chatHost(t)) return asSession({ url: t });
+        // desktop: bridge crawls literally + visually and saves the note itself; phone/cloud: pending note, hydrated by the desktop later
+        let o = null; if (S.session) { $('#cprev').innerHTML = '<p class="muted">Crawling ' + esc(new URL(t).hostname) + '… (page, screenshot, citations)</p>'; try { o = await j('/api/capture', { input: t, folder }); } catch { /* fall back to a pending note */ } }
+        if (o) { p = o.path; const tx = await S.store.read(p); S.vault.put(p, tx, Date.now()); filters(); tree(); manifestSoon(); $('#ctext').value = ''; clipPreview(p, tx, o.status); return toast('Saved ' + p, 4000); }
+        p = await writeIn(folder, new URL(t).hostname, NK.pendingClipNote(t)); toast('Saved — the screenshot and citations are added on the next desktop sync', 6000);
+      } else if (!S.capFold && SC.looksLikeChat(t)) return asSession({ text: t });
+      else { const n = NK.noteFromPaste({ text: t, date: today() }); p = await writeIn(folder, n.name, n.text); }
+      $('#ctext').value = ''; $('#cauto').textContent = ''; $('#cprev').innerHTML = ''; toast('Saved ' + p, 4000);
+    } catch (e) { fail(e); } };
+  const dropSave = async fs => { try { const out = []; for (const f of fs) { const t = await f.text(); out.push(await writeIn(S.capFold || capFolder(t), f.name.replace(/\.(md|txt|markdown)$/i, ''), t)); } toast('Saved ' + out.join(', '), 5000); } catch (e) { fail(e); } };
+  $('#psave').onclick = smartSave;
+  $('#ctext').oninput = e => { const t = e.target.value.trim(); $('#cauto').textContent = t && !S.capFold ? '→ ' + (isLink(t) ? 'link · ' : '') + capFolder(t) : ''; };
+  SX.wireComposer(box, fail);
+  $('#cfold').onclick = e => { const b = e.target.closest('[data-cf]'); if (!b) return; S.capFold = b.dataset.cf || null; $$('[data-cf]', box).forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); }); $('#ctext').oninput({ target: $('#ctext') }); };
   $('#pgo').onclick = async () => { const t = $('#ctext').value, source = $('#csource').value; if (!t.trim()) return fail(new Error('Nothing to import: paste some text first.'));
     if (SC.looksLikeChat(t) || (SC.chatHost(t.trim()) && /^https?:\/\/\S+$/.test(t.trim()))) return /^https?:\/\//.test(t.trim()) ? asSession({ url: t.trim() }) : asSession({ text: t, source }); cand = [await C.fromText(($('#ctitle').value.trim() || 'Pasted ' + today()) + '.md', t)]; cskipped = []; prev(); };
-  const clipWith = async (route) => { try { const u = $('#curl').value.trim(); const o = await j(route, { url: u }); const id = 'url:' + o.url; cand = [{ path: C.safeName(o.title), text: await C.withSource(`# ${o.title}\n\n${o.markdown}`, { source: 'clip:' + o.url, source_id: id }), source_id: id }]; cskipped = []; prev();
+  const clipWith = async (route) => { try { const u = $('#curl').value.trim(); if (!u) return $('#ctext').value.trim() || $('#ctitle').value.trim() ? saveNote() : fail(new Error('Paste a web address to clip, or type a title or text and press Save Note.')); const o = await j(route, { url: u }); const id = 'url:' + o.url; cand = [{ path: C.safeName(o.title), text: await C.withSource(`# ${o.title}\n\n${o.markdown}`, { source: 'clip:' + o.url, source_id: id }), source_id: id }]; cskipped = []; prev();
     document.dispatchEvent(new CustomEvent('nx-log', { detail: { kind: 'sync', text: (route === '/api/crawl' ? 'crawled ' : 'clipped ') + (() => { try { return new URL(o.url).hostname; } catch { return 'page'; } })() } })); if (route === '/api/clip' && K.looksJsDependent(o.markdown)) skillHint(); } catch (er) { fail(er); } };
   $('#cgo').onclick = () => SC.chatHost($('#curl').value) ? asSession({ url: $('#curl').value.trim() }) : clipWith('/api/clip'); $('#ccr').onclick = () => clipWith('/api/crawl');
   const skillHint = async () => { let cat; try { cat = (await (await fetch(new URL('data/scraping-skills.json', document.baseURI))).json()).skills; } catch { return; } const sg = K.suggestSkills(cat, { jsHeavy: true });
@@ -678,11 +877,20 @@ function mcpCfg() {
   const s = S.session; if (!s) return null; const py = s.python && !/WindowsApps/i.test(s.python) ? s.python : 'py', args = [s.script, '--vault', s.vaultPath, '--mcp-stdio'], q = a => /\s/.test(a) ? `"${a}"` : a;
   return { claude: `claude mcp add nexus-vault -- ${py} ${args.map(q).join(' ')}`, json: JSON.stringify({ mcpServers: { 'nexus-vault': { command: py, args } } }, null, 2), toml: `[mcp_servers.nexus-vault]\ncommand = "${py}"\nargs = ${JSON.stringify(args)}` };
 }
+async function loadServices() { if (!S.session) { S.svc = null; SMUI && SMUI.paintBar(); return; } try { S.svc = await j('/api/services'); } catch { S.svc = null; } SMUI && SMUI.paintBar(); }
+function simpleRefresh() { if (!SMUI) return; SMUI.paintBar(); if (S.view === 'lib') { if (!$('#llist')) SMUI.libUI(); else { SMUI.paintList(); SMUI.paintReader(); } } }
 function settingsUI() {
-  const box = $('#settings'), c = AI.cfg.get(), m = mcpCfg(), fsaOK = FsaStore.supported() && S.caps.fsa, zk = !!c.zeroKey;
+  const box = $('#settings'); if (!box) return;
+  const c = AI.cfg.get(), m = mcpCfg(), fsaOK = FsaStore.supported() && S.caps.fsa, zk = !!c.zeroKey;
   const grp = (id, title, open) => `<details class="sgrp" data-grp="${id}" ${(S.sgrp || 'vault') === id || open ? 'open' : ''}><summary>${title}</summary>`;
   const off = phone() && !S.session, gh = GH.getGh();   // phone away from the PC: one sync badge, bridge details folded away
-  box.innerHTML = `<h2>⚙ Settings</h2>${off ? `<p><span class="pill">${gh && gh.repo ? 'GitHub Sync · ' + esc(gh.repo) + (S.store?.kind === 'github' && S.store.queue().length ? ' · ' + S.store.queue().length + ' queued' : ' · ok') : 'GitHub Sync · not set up'}</span></p>` : ''}
+  // One status row per service: badge + one action (heal where one exists, else open its section)
+  const ok = !!S.session, sv = S.svc || {}, det = (k, d) => (ok && sv[k] && sv[k].detail) || d;   // real per-service checks from /api/services (the bridge), not 'is there a session'
+  const rows = [['Bridge :8931', det('bridge', 'Local server for AI, clips and trading'), ok, !ok && S.caps.tauriFs ? 'start' : 'sync'], ['GitHub Sync', det('github', 'Keeps phone and desktop in step'), sv.github ? !!sv.github.ok : !!(gh && gh.repo), 'sync'],
+    ['MCP status', det('mcp', 'Lets Claude Code read this vault'), ok && !!(sv.mcp && sv.mcp.ok), 'adv'], ['Effort gate', 'Caps model and effort per task', (S.ag?.agents || []).some(a => a.enabled), 'adv'],
+    ['Arena', det('arena', 'Variants attacked and judged'), ok && (sv.arena ? !!sv.arena.ok : true), 'adv'], ['Token budget', `Context cap: ${c.budget || '—'} tokens`, !!c.budget, 'adv'], ['Broker connectors', det('broker', 'Alpaca paper, Robinhood read-only'), ok && !!(sv.broker && sv.broker.ok), 'keys']];
+  const status = `<div class="card svc">${rows.map(([l, d, g, act]) => `<div class="svcrow"><span class="svl"><b title="${esc(l)}">${esc(NV.trunc(l, 22))}</b><small class="muted" title="${esc(d)}">${esc(NV.trunc(d, 44))}</small></span><span class="uchip ${g ? 'ok' : 'bad'}">${g ? 'Connected' : 'Needs Setup'}</span>${act === 'start' ? `<button type="button" class="pri" data-startbridge>Start Bridge</button>` : act === 'adv' ? `<button type="button" data-sopen="${l === 'MCP status' ? 'ai' : 'adv'}">${g ? 'Open' : 'Heal'}</button>` : act === 'keys' ? `<button type="button" data-sopen="ai">${g ? 'Keys' : 'Add keys'}</button>` : `<button type="button" data-quick="${act}" title="${act === 'sync' ? 'Sync & Heal' : 'Paper Pulse check'}">${g ? 'Check' : 'Heal'}</button>`}</div>`).join('')}</div>`;
+  box.innerHTML = `<h2>⚙ Settings <button type="button" class="upill" data-refresh title="Re-fetch notes, indexes and feeds">⟳ Refresh</button></h2>${status}${off ? `<p><span class="pill">${gh && gh.repo ? 'GitHub Sync · ' + esc(gh.repo) + (S.store?.kind === 'github' && S.store.queue().length ? ' · ' + S.store.queue().length + ' queued' : ' · ok') : 'GitHub Sync · not set up'}</span></p>` : ''}
   ${grp('vault', '💾 Vault &amp; Sync')}
   <div class="card" id="plcard"></div>
   <div class="card"><h3>💾 Storage</h3><p>Active: <b class="trunc" title="${esc(S.vaultPath || '')}">${esc(S.vaultPath || (S.store ? S.store.label : '—'))}</b>${S.locked ? ' 🔒 read-only' : ''} <span class="muted">${S.state === 'ready' ? '· access active' : '· ' + S.state}</span></p>
@@ -708,6 +916,7 @@ function settingsUI() {
    <p><button id="svai">Save models/keys</button></p>
    <h4>MCP vault server (Claude Desktop, Claude Code, Codex, Gemini CLI)</h4>${m ? `<p class="muted">Copy the registration for your tool. The browser cannot edit those files itself.</p>
    <b>Claude Code</b><pre class="cfg">${esc(m.claude)}</pre><button data-c="claude">Copy</button><br><b>Claude Desktop / Gemini CLI / .mcp.json</b><pre class="cfg">${esc(m.json)}</pre><button data-c="json">Copy</button><br><b>Codex (~/.codex/config.toml)</b><pre class="cfg">${esc(m.toml)}</pre><button data-c="toml">Copy</button>` : '<p class="muted">Start the bridge to get the exact commands.</p>'}</div>
+  <div class="card" id="bkcard"></div>
   <div class="card" id="agcard"></div>
   <div class="card" id="brcard"></div>
   <div class="card" id="fdcard"></div>
@@ -717,7 +926,8 @@ function settingsUI() {
   <div class="card" id="pjcard"></div>
   <div class="card" id="lpcard"></div></details>`;
   box.ontoggle = null; $$('details.sgrp', box).forEach(d => d.ontoggle = () => { if (d.open) S.sgrp = d.dataset.grp; });
-  agentsCard(); S.stopBr && S.stopBr(); S.stopBr = bridgeCard($('#brcard'), { S, j, modal, toast }); historyCard($('#hscard'), { S, j, modal, toast }); projectsCard($('#pjcard'), { S, modal, toast, refresh: resync }); PU.platformCard($('#plcard'), { S, j, modal, toast, useStore, redraw: settingsUI, addNotes }); MO.motionCard($('#mocard'), { place: placeNav }); canvasInit().appearanceControls($('#apcard')); FD.connectCard($('#fdcard'), { S, j, modal, toast }); skillsCard($('#skcard'), { S, j, modal, toast, refresh: resync }); loopsCard($('#lpcard'), { S, modal, toast, refresh: resync, evolve: evolveUI, ML, LP });
+  $$('[data-sopen]', box).forEach(b => b.onclick = () => { const g = box.querySelector(`details[data-grp="${b.dataset.sopen}"]`); if (g) { g.open = true; g.scrollIntoView({ block: 'start' }); } });
+  BK.brokerCard($('#bkcard'), { S, j, modal, toast, esc, onChange: () => loadServices().then(() => { if (S.view === 'settings') SMUI.settingsUI(); }) }); agentsCard(); S.stopBr && S.stopBr(); S.stopBr = bridgeCard($('#brcard'), { S, j, modal, toast }); historyCard($('#hscard'), { S, j, modal, toast }); projectsCard($('#pjcard'), { S, modal, toast, refresh: resync }); PU.platformCard($('#plcard'), { S, j, modal, toast, useStore, redraw: settingsUI, addNotes }); MO.motionCard($('#mocard'), { place: placeNav }); canvasInit().appearanceControls($('#apcard')); FD.connectCard($('#fdcard'), { S, j, modal, toast }); skillsCard($('#skcard'), { S, j, modal, toast, refresh: resync }); loopsCard($('#lpcard'), { S, modal, toast, refresh: resync, evolve: evolveUI, ML, LP });
   const mode = () => $('input[name=sm]:checked', box).value;
   $('#pick').onclick = async () => { try { const h = await showDirectoryPicker({ mode: 'readwrite' }); await saveHandle(h); await useStore('fsa'); settingsUI(); toast('Vault folder set.'); } catch (e) { if (e.name !== 'AbortError') toast('Could not open folder: ' + e.message); } };
   $('#swap').onclick = async () => { await useStore(mode()); settingsUI(); };
@@ -748,14 +958,15 @@ function settingsUI() {
 }
 
 // ---------- command palette (Ctrl/Cmd+K): every action in two clicks or one keystroke ----------
-const CMDS = [...QK.ACTIONS.map(([id, ic, label]) => [ic + ' ' + label, () => quickAction(id)]), ['＋ New note', newNote], ['📅 Daily note', () => $('#bdaily').click()], ['✎ Rename / move', () => renameFlow(false)], ['🗑 Delete note', deleteFlow], ['🕸 Graph', () => show('graph')], ['📥 Collect / import', () => show('collect')],
+const CMDS = [...QK.ACTIONS.map(([id, ic, label]) => [ic + ' ' + label, () => quickAction(id)]), ['＋ New note', newNote], ['📌 Saved Prompts', () => savedPromptsUI()], ['📅 Daily note', () => $('#bdaily').click()], ['✎ Rename / move', () => renameFlow(false)], ['🗑 Delete note', deleteFlow], ['🕸 Graph', () => show('graph')], ['📥 Collect / import', () => show('collect')],
   ['⚙ Settings', () => show('settings')], ['✨ AI panel', () => drawer('ai')], ['🔗 Links panel', () => drawer('links')], ['☰ Outline', () => drawer('outline')], ['✅ Review sync changes', () => drawer('review')]];
 async function palette() {
-  await saveNow(); const items = q => { q = q.toLowerCase(); return [...CMDS.filter(c => c[0].toLowerCase().includes(q)).map(c => ({ t: c[0], f: c[1] })), ...(S.vault ? S.vault.search(q).slice(0, 8).map(r => ({ t: '📝 ' + r.f.path, f: () => { show('notes'); openNote(r.f.path); } })) : [])].slice(0, 12); };
-  let list = items(''), sel = 0;
-  const p = modal('<form method="dialog" class="palx"><input id="pin" placeholder="Search notes or type a command…" style="width:100%" aria-label="Search notes or commands" autofocus><div id="plist" role="listbox" style="margin-top:6px;max-height:50vh;overflow:auto"></div></form>', d => {
-    const paint = () => { $('#plist', d).innerHTML = list.map((x, i) => `<button type="button" role="option" class="row ${i === sel ? 'on' : ''}" data-i="${i}">${esc(x.t)}</button>`).join('') || '<div class="muted">No match.</div>'; $$('.row', d).forEach(b => b.onclick = () => { d.dataset.i = b.dataset.i; d.close('go'); }); };
+  await saveNow(); const items = q => { q = q.toLowerCase(); return [...CMDS.filter(c => c[0].toLowerCase().includes(q)).map(c => ({ t: c[0], f: c[1] })), ...(S.vault ? S.vault.search(q).filter(r => NK.matchFilter(pf, r.f)).slice(0, 8).map(r => ({ t: '📝 ' + dtitle(r.f).title, sub: r.snip || dtitle(r.f).sub, tip: r.f.path, f: () => { show('notes'); openNote(r.f.path); } })) : [])].slice(0, 12); };
+  let pf = 'All', list = items(''), sel = 0;
+  const p = modal('<form method="dialog" class="palx"><input id="pin" placeholder="Search notes or type a command…" style="width:100%" aria-label="Search notes or commands" autofocus><div id="pfilt" class="sfilt" role="group" aria-label="Search filter"></div><div id="plist" role="listbox" style="margin-top:6px;max-height:50vh;overflow:auto"></div></form>', d => {
+    const paint = () => { $('#pfilt', d).innerHTML = NK.FILTERS.map(k => `<button type="button" data-pf="${k}" aria-pressed="${k === pf}">${k}</button>`).join(''); $('#plist', d).innerHTML = list.map((x, i) => `<button type="button" role="option" class="row ${i === sel ? 'on' : ''}" data-i="${i}"${x.tip ? ` title="${esc(x.tip)}"` : ''}>${esc(NV.trunc(x.t, 80))}${x.sub ? `<small class="rsub">${esc(x.sub)}</small>` : ''}</button>`).join('') || '<div class="muted">No match.</div>'; $$('.row', d).forEach(b => b.onclick = () => { d.dataset.i = b.dataset.i; d.close('go'); }); };
     $('#pin', d).oninput = e => { list = items(e.target.value); sel = 0; paint(); };
+    $('#pfilt', d).onclick = e => { const b = e.target.closest('[data-pf]'); if (!b) return; e.preventDefault(); pf = b.dataset.pf; list = items($('#pin', d).value); sel = 0; paint(); $('#pin', d).focus(); };
     $('#pin', d).onkeydown = e => { if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, list.length - 1); paint(); e.preventDefault(); } if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); paint(); e.preventDefault(); } if (e.key === 'Enter') { e.preventDefault(); d.dataset.i = sel; d.close('go'); } };
     paint();
   });
@@ -780,8 +991,8 @@ function todayLinks() {
   const links = [['Market pulse', 'Feeds/Live-Market-Pulse.md'], ['Pending intents', 'Trading/Pending-Intents.md'], ['Latest session', ses]].filter(([, p]) => p && has(p));
   return links.length ? '<p class="tlinks">' + links.map(([t, p]) => `<button class="sec" data-tp="${esc(p)}" title="${esc(p)}">${esc(t)}</button>`).join('') + '<button class="sec" data-inbox>Inbox</button></p>' : '';
 }
-async function quickResult(title, lines, raw) {
-  await modal(`<form method="dialog"><h3>${esc(title)}</h3>${lines.map(l => `<p>${esc(l)}</p>`).join('')}${raw ? `<details><summary>Details ▾</summary><pre class="cfg">${esc(raw)}</pre></details>` : ''}<p style="text-align:right"><button value="">Close</button></p></form>`);
+async function quickResult(title, lines, raw, label = 'Details') {
+  await modal(`<form method="dialog"><h3>${esc(title)}</h3>${lines.map(l => `<p>${esc(l)}</p>`).join('')}${raw ? `<details><summary>${esc(label)} ▾</summary><pre class="cfg">${esc(raw)}</pre></details>` : ''}<p style="text-align:right"><button value="">Close</button></p></form>`);
 }
 async function quickAction(id) {
   const bridge = S.store && S.store.kind === 'bridge' && S.session, cli = async c => { toast('Running ' + c + '…', 2500); return j('/api/quick/' + c, {}); };
@@ -803,6 +1014,9 @@ async function quickAction(id) {
       if (S.store?.kind === 'github') { const f = await S.store.flush(), t = await S.store.test(); paintEmpty(); return quickResult('GitHub Sync', [`Sent ${f.sent}, ${f.left} still queued`, `Repo ${t.repo}: ${t.push ? 'can push' : 'read-only'}`]); }
       return toast('Sync needs the desktop bridge or Phone sync (Settings).');
     }
+    if (id === 'stock') { if (!bridge) return toast('Run Stock Agent needs the desktop bridge.'); let live = false; try { live = (await j('/api/alpaca/status', {})).default_mode === 'live' && S.alp?.live_armed !== false; } catch { /* paper */ }
+      if (live && await modal('<form method="dialog"><h3>Confirm Live Order Execution?</h3><p>Real funds will be used. The agent stays signal-only; this arms one live run.</p><p style="text-align:right"><button value="">Cancel</button> <button value="go" class="pri">Confirm Live</button></p></form>') !== 'go') return;
+      toast('Running Stock Agent (' + (live ? 'LIVE, confirmed' : 'PAPER') + ')…', 2500); const r = await j('/api/quick/stock', live ? { mode: 'live', confirm_live: true } : { mode: 'paper' }); if (r.blocked) return toast(r.blocked, 7000); if (S.view === 'run') runUI(); return quickResult('Stock Agent (' + (live ? 'LIVE ARMED' : 'PAPER') + ')', r.summary || [], r.trace || JSON.stringify(r, null, 1), 'Agent Trace'); }
     if (id === 'pulse') {
       if (bridge) { const r = await cli('pulse'); return quickResult('Paper Pulse (PAPER)', r.summary || [], JSON.stringify(r.result || r, null, 1)); }
       const p = 'Feeds/bot_signals_latest.json', ft = S.vault.files.has(p) ? await S.store.read(p) : '';
@@ -816,6 +1030,7 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
 document.addEventListener('click', async e => {
   const t = e.target.closest && e.target.closest('nav [data-m]'); if (!t || !S.vault) return; const m = t.dataset.m;
   if (m === 'tools') return toolsUI();
+  if (m === 'home') return homeUI();
   if (m === 'today') return modal(`<form method="dialog" class="sheet"><h3>Today</h3>${QK.gridHTML(esc)}${todayLinks()}<p style="text-align:right"><button value="">Close</button></p></form>`, d => $$('[data-tp]', d).forEach(b => b.onclick = () => { d.close(); show('notes'); openNote(b.dataset.p); }));
   const v = await modal(`<form method="dialog" class="sheet"><h3>Vault</h3><input id="vq" type="search" placeholder="Search notes…" aria-label="Search notes"><div class="secs">${NV.sectionHTML(NV.sectionCounts(S.vault.files.keys()), esc)}</div><p><button value="graph">🕸 Graph</button> <button value="settings">⚙ Settings</button> <button value="">Close</button></p></form>`, d => {
     $$('[data-sec]', d).forEach(b => b.onclick = ev => { ev.preventDefault(); d.close(); setFolder(b.dataset.sec); const h = NV.hubFor(b.dataset.sec, S.vault.files); if (h) openNote(h); });
@@ -826,7 +1041,7 @@ document.addEventListener('click', async e => {
 $('#bpal').onclick = palette; $('#fab').onclick = () => phone() ? quickCapture() : newNote();
 PU.wireDesktop({ onCapture: () => { show('notes'); newNote(); }, onInbox: () => show('collect') });
 PU.swipeGestures({ closeDrawer: () => drawer(null), openList: () => $('#side').classList.remove('closed'), isDrawerOpen: () => !!S.drawer, isNarrow: () => PL.isNarrow() });
-document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(); } });
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (S.view === 'universe') { $('#ureader').hidden = false; $('#urq').focus(); } else if (!['lib', 'new', 'auto', 'settings'].includes(S.view)) palette(); } });
 
 // ---------- Settings → Agents ----------
 function agentsCard() {
@@ -856,5 +1071,102 @@ function agentsCard() {
 }
 
 canvasInit(); window.__nx = S; // read-only handle for debugging/tests
+SMUI = SM.create({ S, $, $$, esc, j: (...a) => j(...a), toast: (...a) => toast(...a), modal: (...a) => modal(...a), copy: t => copy(t), confirm: (...a) => confirmD(...a), AI, get SX() { return SX; },
+  show: v => show(v), startBridge: () => startBridge(), quick: id => quickAction(id), loadServices: () => loadServices(), refreshAll: () => refreshAll(), sendToAI: t => sendToAI(t), openNote: p => { show('notes'); return openNote(p); },
+  gh: () => GH.getGh(), classicSettings: () => settingsUI(),
+  trash: async p => { await S.store.remove(p); S.vault.drop(p); filters(); manifestSoon(); },
+  clipUrl: async u => { const o = await j('/api/clip', { url: u }); const text = await C.withSource(`# ${o.title}\n\n${o.markdown}`, { source: 'clip:' + o.url, source_id: 'url:' + o.url }); const p = await SX.saveDoc({ path: 'Clips/' + C.safeName(o.title), text }); return 'Saved web clip to ' + p; } });
+SMUI.wireBar(); CHART = CR.create({ S, $, $$, esc, show: v => show(v) });
 boot();
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#empty [data-tp]'); if (b) openNote(b.dataset.tp); });
+
+// ---------- Universe: default landing view (3D sky, HUD, briefing, reader, Home telemetry) ----------
+let UNI = null, uIdx = null;
+const uFiles = () => S.vault && S.vault.files.size ? S.vault.files : uIdx || new Map();
+async function uniRefresh() {
+  const c = $('#uc'); if (!c) return;
+  if (!UNI) UNI = new UV.Universe(c, { mobile: phone(), onOpen: uRead, onFocus: uCrumb,
+    onHover: (h, x, y) => { const t = $('#utip'); if (!h) return t.hidden = true; const f = h.path && uFiles().get(h.path);
+      t.innerHTML = h.kind === 'hub' ? `<b>${esc(h.name)}</b>${h.count} notes · tap to fly in` : `<b title="${esc(h.title)}">${esc(NV.trunc(h.title, 40))}</b>${esc(NV.trunc(UV.noteSummary(f && f.text), 90))}`;
+      t.style.left = Math.min(x + 14, c.clientWidth - 270) + 'px'; t.style.top = (y + 14) + 'px'; t.hidden = false; } });
+  if (!S.uni && phone()) $("#ubrief").classList.add("min");   // phone: keep the core visible, briefing one tap away
+  if (!S.uni) { const m = localStorage.getItem('nx-umode'); if (m) setTimeout(() => document.querySelector(`[data-um=${m}]`)?.click()); }
+  S.uni = UNI;
+  // phone in GitHub mode with nothing indexed yet: the sync job's _meta/vault-index.json still lights up the sky in one request
+  if (!(S.vault && S.vault.files.size) && S.store?.kind === 'github' && !uIdx) try { const ix = JSON.parse(await S.store.read('_meta/graph_index.json').catch(() => S.store.read('_meta/vault-index.json'))); uIdx = new Map((ix.notes || []).map(n => [n.path, { ...n, text: '', mtime: 0, links: n.links || [], tags: n.tags || [] }])); } catch { uIdx = new Map(); }
+  UNI.mobile = phone(); const fs = uFiles(), byName = new Map([...fs.values()].map(f => [String(f.title || '').toLowerCase(), f.path]));
+  const res = S.vault && S.vault.files.size ? (n, from) => S.vault.resolve(n, from) : n => ({ path: fs.has(n + '.md') ? n + '.md' : byName.get(n.split('/').pop().toLowerCase()) });
+  UNI.set(UV.clusters(fs, { perHub: phone() ? 40 : 120, history: UV.historyNotes(S.vault ? S.vault.archivePaths : []) }), UV.edgesOf(fs, res, phone() ? 400 : 1500)); uCrumb(UNI.focus); uBrief();
+}
+function uCrumb(name) {
+  const b = $('#ucrumb'), q = S.store?.kind === 'github' ? S.store.queue().length : 0;
+  const st = S.state === 'error' || S.state === 'denied' ? 'Not synced · tap to sync' : S.state === 'loading' ? 'Loading…' : `${uFiles().size} notes · ${S.store ? (S.store.kind === 'github' ? 'GitHub Sync' + (q ? ' · ' + q + ' queued' : '') : S.store.label || S.store.kind) : ''}`;
+  b.innerHTML = name ? `<b>← ${esc(name)}</b><small>back to the core</small>` : `<b>Nexus Vault</b><small title="${esc(st)}">${esc(st)}</small>`;
+  b.onclick = () => name ? UNI.reset() : (S.state === 'ready' ? homeUI() : quickAction('sync').then(() => useStore(localStorage.getItem('nx-mode') || 'idb')));
+}
+function uBrief(min) {
+  const box = $('#ubrief'); if (!box || !S.vault) return; if (min || box.classList.contains('min')) { box.classList.add('min'); box.innerHTML = '<button class="upill" id="ubopen">Briefing</button>'; return $('#ubopen').onclick = () => { box.classList.remove('min'); uBrief(); }; }
+  const st = UV.homeStats(S.vault), b = BR.brief(S.vault), who = localStorage.getItem('nx-name');
+  box.innerHTML = `<h3>Welcome back${who ? ', ' + esc(who) : ''}.</h3><p class="muted" style="margin:0;font-size:12px">${st.week[6]} page${st.week[6] === 1 ? '' : 's'} updated today · ${st.newWeek} new this week · ${st.groups.find(g => g[0] === 'Sessions')[1]} conversation records<br>Feed: ${b.feed.path ? b.feed.signals + ' signals · ' + b.feed.kalshi + ' Kalshi' : 'no feed yet'} · trading: paper</p>
+   <h4 style="margin:8px 0 2px;font-size:11px;letter-spacing:.06em;color:var(--mu)">WHAT'S UP</h4><div class="ulist">${b.recent.map(r => `<button class="urow" data-up="${esc(r.path)}" title="${esc(r.title)}"><span>${esc(NV.trunc(r.title, 36))}</span></button>`).join('') || '<p class="muted">Nothing new.</p>'}</div>
+   <p style="text-align:right;margin:4px 0 0"><button id="ubmin" class="upill" style="display:inline-flex">Hide</button></p>`;
+  $('#ubmin').onclick = () => uBrief(true);
+}
+function uRead(path) {
+  const r = $('#ureader'), f = S.vault && S.vault.files.get(path); r.hidden = false; $('#urres').innerHTML = ''; uBrief(true);
+  if (!f && path.startsWith('_archive/')) return S.store.read(path).then(t => { $('#urbody').innerHTML = `<h2 title="${esc(path)}">${esc(NV.trunc(path.split('/').pop().replace(/\.md$/, ''), 60))}</h2><p class="muted" style="font-size:12px">History · archived chat · read-only</p><div class="md">${render(splitFM(t).body, { resolve: () => ({}) })}</div>`; }).catch(e => { $('#urbody').innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+  if (!f) return $('#urbody').innerHTML = `<p class="muted">${esc(path)} is not downloaded yet. <button id="ursync">⟳ Sync Vault</button></p>`, $('#ursync').onclick = () => quickAction('sync');
+  const back = S.vault.backlinks(path), { body } = splitFM(f.text), cards = NK.promptCards(f.text), dec = NK.decisions(f.text), v = S.rview || 'full';
+  const take = [...dec.sections.map(x => [x.title, x.text]), ...(dec.tasks.length ? [['Next steps', dec.tasks.map(t => `- [${t.done ? 'x' : ' '}] ${t.text}`).join('\n')]] : [])];
+  S.rcards = v === 'prompts' ? cards.map(c => c.text) : v === 'snap' ? NK.clipCitations(f.text).map(c => c.quote) : take.map(x => x[1]);
+  const blk = (h, t, i) => `<div class="ncard"><div class="nh"><b title="${esc(h)}">${esc(NV.trunc(h, 48))}</b><button type="button" data-rcp="${i}">Copy</button></div><pre>${esc(t)}</pre></div>`;
+  const snap = parseFM(splitFM(f.text).fm || '').snapshot, cites = NK.clipCitations(f.text);
+  const main = v === 'snap' ? (snap ? `<img class="snap" data-asset="${esc(snap)}" alt="Visual Snapshot">` : '<p class="muted">No snapshot for this note.</p>') + cites.map(c => blk('[' + c.n + '] ' + (c.section || 'Excerpt'), c.quote, c.n - 1)).join('')
+    : v === 'prompts' ? cards.map((c, i) => blk(c.kind === 'code' ? c.label : NK.promptHead(c.text) || c.text.split('\n')[0], c.text, i)).join('') || '<p class="muted">No prompts in this note.</p>'
+    : v === 'take' ? take.map(([h, t], i) => blk(h, t, i)).join('') || '<p class="muted">No decisions or next steps found.</p>' : `<div class="md">${render(body, { resolve: n => S.vault.resolve(n, path) })}</div>`;
+  const pills = [['prompts', `Prompts (${cards.length})`], ['take', `Takeaways (${take.length})`], ...(snap || cites.length ? [['snap', 'Visual Snapshot']] : []), ['full', 'Full Note']].map(([k, l]) => `<button type="button" class="pl${k === v ? ' on' : ''}" data-rv="${k}" aria-pressed="${k === v}">${l}</button>`).join('');
+  $('#urbody').innerHTML = `<h2 title="${esc(path)}">${esc(NV.trunc(f.title, 60))}</h2>${SX.stripHTML(path)}<p class="muted" style="margin:0 0 8px;font-size:12px">Updated ${+f.mtime ? new Date(+f.mtime).toLocaleString() : '—'} · <button id="ured">✎ Edit</button> <button id="urcap">＋ Capture</button></p>
+   <div class="pills" id="urpills">${pills}</div>${main}${back.length ? `<h4>Backlinks</h4><div class="ulist">${back.map(p => `<button class="urow" data-up="${esc(p)}" title="${esc(p)}"><span>${esc(NV.trunc(p.split('/').pop().replace(/\.md$/, ''), 44))}</span></button>`).join('')}</div>` : ''}`;
+  $('#ured').onclick = () => { show('notes'); openNote(path); }; $('#urcap').onclick = () => quickCapture();
+  SX.wireStrip($('#urbody'));
+  $('#urpills').onclick = e => { const b = e.target.closest('[data-rv]'); if (b) { S.rview = b.dataset.rv; uRead(path); } };
+  $$('[data-rcp]', $('#urbody')).forEach(b => b.onclick = async () => toast(await copy(S.rcards[+b.dataset.rcp]) ? 'Copied.' : 'Copy blocked.'));
+}
+// Refresh: re-list the vault (bridge, desktop folder or GitHub), reload both _meta indexes and the feeds the cards read.
+async function refreshAll(btn) {
+  if (!S.vault || S.refreshing) return; S.refreshing = true; btn && (btn.classList.add('spin'), btn.setAttribute('aria-busy', 'true'));
+  try { await resync(); await loadServices(); await uniRefresh(); if (S.view === 'run') await runUI(); toast(S.store?.kind === 'github' ? `Refreshed from GitHub (${S.vault.files.size} nodes)` : `Synced ${S.vault.files.size} nodes`); }
+  catch (e) { toast(e instanceof TypeError ? 'Refresh failed: offline?' : e.message, 6000); }
+  finally { S.refreshing = false; btn && (btn.classList.remove('spin'), btn.removeAttribute('aria-busy')); }
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-refresh]'); if (b) refreshAll(b); });
+// Desktop without a bridge: one click starts it (the app's Rust side reuses a healthy one, so never two on :8931).
+async function startBridge() {
+  try { await PU.invoke('bridge_start', { confirm: true }); } catch (e) { return toast('Start Bridge failed: ' + e, 7000); }
+  for (let i = 0; i < 12 && !S.session; i++) { await new Promise(r => setTimeout(r, 700)); try { const r = await fetch(api('/api/session')); if (isJsonReply(r)) S.session = await r.json(); } catch { /* not yet */ } }
+  if (S.session) { try { await resync(); } catch { /* badges below still refresh */ } await loadServices(); }
+  toast(S.session ? 'Bridge started.' : 'Bridge did not answer yet: try again in a moment.', 5000); if (S.view === 'settings') SMUI.settingsUI(); if (S.view === 'run') runUI();
+}
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-startbridge]')) startBridge(); });
+function bridgeBanner() { const t = $('#toast'); t.innerHTML = 'Bridge is not running. <button data-startbridge class="pri">Start Bridge</button>'; t.style.display = 'block'; }
+async function homeUI() {
+  if (!S.vault) return; const st = UV.homeStats(S.vault); const pj = await uPulse();
+  dlg.classList.add('uhd');
+  await modal(`<form method="dialog"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">⌂ Home</h3><button value="" aria-label="Close">✕</button></div>${pj}${UV.homeHTML(st, esc, NV.trunc)}</form>`, d => {
+    const q = $('#uhq', d); q.oninput = () => { const v = q.value.trim(); $('#uhres', d).innerHTML = v ? S.vault.search(v).slice(0, 12).map(h => { const p = h.f.path; return `<button class="urow" data-up="${esc(p)}" title="${esc(p)}"><span>${esc(NV.trunc(p.replace(/\.md$/, ''), 60))}</span></button>`; }).join('') || '<p class="muted">No match.</p>' : ''; };
+  });
+  dlg.classList.remove('uhd');
+}
+// any [data-up] row opens that note in the reader (one click), from the briefing, Home, reader results or backlinks
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-up]'); if (!b) return; e.preventDefault(); if (dlg.open) dlg.close(); if (S.view !== 'universe') show('universe'); uRead(b.dataset.up); });
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('#urbody a.wl'); if (!a) return; e.preventDefault(); const r = S.vault.resolve(a.dataset.link); r.path ? uRead(r.path) : toast('Note not found.'); });
+$('#uhome').onclick = homeUI;$('#udtools').onclick = () => toolsUI(); $('#ucap').onclick = () => quickCapture();
+$('#uzi').onclick = () => UNI && UNI.zoom(1 / 1.25); $('#uzo').onclick = () => UNI && UNI.zoom(1.25); $('#ureset').onclick = () => UNI && UNI.reset();
+$('#upages').onclick = () => { const r = $('#ureader'); r.hidden = !r.hidden; if (!r.hidden) $('#urq').focus(); };
+$('#urx').onclick = () => $('#ureader').hidden = true;
+$('#urq').oninput = e => { const v = e.target.value.trim(); $('#urres').innerHTML = v && S.vault ? S.vault.search(v).slice(0, 10).map(h => { const p = h.f.path; return `<div class="urow2"><button class="urow" data-up="${esc(p)}" title="${esc(p)}"><span>${esc(NV.trunc(p.replace(/\.md$/, ''), 50))}</span></button><button class="urplus" data-add="${esc(p)}" title="Add to merge" aria-label="Add to merge">+</button></div>`; }).join('') : ''; };
+$('#uc').addEventListener('pointerdown', () => { if (!$('#ubrief').classList.contains('min')) uBrief(true); }, { once: true });
+document.querySelectorAll('[data-um]').forEach(b => b.onclick = () => { if (!UNI) return; UNI.mode(b.dataset.um); localStorage.setItem('nx-umode', b.dataset.um); document.querySelectorAll('[data-um]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+// Pulse card data: JSON files the desktop pulse writes into Feeds/ (synced to the phone via GitHub like any note)
+async function uPulse() { const rd = async p => { try { return JSON.parse(await S.store.read(p)); } catch { return null; } };
+  const [l, i, f] = await Promise.all(['Feeds/levels_latest.json', 'Feeds/insider_form4_latest.json', 'Feeds/bot_signals_latest.json'].map(rd)); return UV.pulseHTML(l, i, f, esc); }

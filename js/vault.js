@@ -43,8 +43,8 @@ export class Vault {
       if (folder && !f.path.startsWith(folder + '/')) continue;
       if (tag && !f.tags.some(t => t === tag || t.startsWith(tag + '/'))) continue;
       if (!q) { out.push({ f, score: 0 }); continue; }
-      const ti = f.title.toLowerCase().includes(q), ci = splitFM(f.text).body.toLowerCase().indexOf(q);
-      if (ti || ci >= 0) out.push({ f, score: ti ? 2 : 1, snip: ci >= 0 ? f.text.slice(Math.max(0, ci - 40), ci + 80).replace(/\s+/g, ' ') : '' });
+      const body = splitFM(f.text).body, ti = f.title.toLowerCase().includes(q), ci = body.toLowerCase().indexOf(q);   // slice the body the index came from (frontmatter would misalign it)
+      if (ti || ci >= 0) out.push({ f, score: ti ? 2 : 1, snip: ci >= 0 ? (ci > 40 ? '…' : '') + body.slice(Math.max(0, ci - 40), ci + 80).replace(/\s+/g, ' ').trim() + (ci + 80 < body.length ? '…' : '') : '' });
     }
     return out.sort((a, b) => b.score - a.score || a.f.path.localeCompare(b.f.path));
   }

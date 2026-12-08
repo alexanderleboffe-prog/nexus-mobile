@@ -4,17 +4,35 @@
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#111113">
 <link rel="stylesheet" href="style.css"><title>Nexus Vault</title></head>
 <body>
+<header id="top" aria-label="Nexus Vault">
+ <div class="tl"><b class="brand" title="Nexus Vault">Nexus Vault</b><button type="button" id="stpill" class="stpill warn" aria-haspopup="dialog"><i></i><span>Checking…</span></button></div>
+ <nav id="tabs3" class="tc" aria-label="Main"><button type="button" data-v="lib" aria-current="page" title="Library: browse and search your notes, prompts and web clips"><span class="ic">▤</span><span class="tn">Library</span><small>Browse &amp; search</small></button><button type="button" data-v="new" title="New: save a quick note, prompt or web link"><span class="ic">＋</span><span class="tn">New</span><small>Save something</small></button><button type="button" data-v="auto" title="Automate: Prompt Arena and the Paper Trading Agent"><span class="ic">▶</span><span class="tn">Automate</span><small>Arena &amp; trading</small></button></nav>
+ <div class="tr"><button type="button" id="topsync" title="Sync now: refresh your library and cloud backup">⟳ Sync</button><span class="safepill" title="Practice money only. Live trading is locked.">PAPER SAFE</span><button type="button" data-v="settings" class="gearb" aria-label="Settings" title="Settings">⚙</button></div>
+</header>
 <div id="shell">
  <nav aria-label="Primary">
-  <button data-v="notes" aria-current="page"><span class="ic">📝</span>Notes</button><button data-v="graph"><span class="ic">🕸</span>Graph</button>
-  <button data-v="collect"><span class="ic">📥</span>Collect</button><button data-v="settings"><span class="ic">⚙</span>Settings</button>
-  <button class="mob" data-m="today"><span class="ic">☀</span>Today</button><button class="mob" data-m="tools"><span class="ic">⚡</span>Tools</button><button class="mob" data-m="vault"><span class="ic">🗂</span>Vault</button>
+  <button data-v="universe" class="tab3" aria-current="page" title="Explore: graph, search, stats"><span class="ic">✦</span>Explore</button><button data-v="collect" class="tab3" title="Capture: text, link or file"><span class="ic">＋</span>Capture</button><button data-v="run" class="tab3" title="Run: send to AI, Stock Agent"><span class="ic">▶</span>Run</button><button data-v="settings" class="tab3 gear" title="Settings and Advanced" aria-label="Settings"><span class="ic">⚙</span><span class="gl">Settings</span></button>
+  <button data-v="notes" class="navx" title="Notes editor">Notes</button><button data-v="graph" class="navx">Graph</button><button class="navx" id="navtools" type="button">Tools</button>
  </nav>
  <div id="stage"><div id="secs" class="secs" role="group" aria-label="Sections"></div>
-  <section id="v-notes" class="view on" aria-label="Notes">
+  <section id="v-lib" class="view on" aria-label="Library"><div id="lib" class="simple"></div></section>
+  <section id="v-new" class="view" aria-label="New"><div id="newbox" class="simple"></div></section>
+  <section id="v-auto" class="view" aria-label="Automate"><div id="autobox" class="simple"></div></section>
+  <section id="v-chart" class="view" aria-label="Chart Read"><div id="chartbox" class="simple chartpage"></div></section>
+  <section id="v-universe" class="view" aria-label="Universe">
+   <canvas id="uc" aria-label="Knowledge universe: drag to orbit, tap a hub to fly in, tap a star to read"></canvas>
+   <div class="uhud ul"><button id="ucrumb" class="upill" title="Nexus Vault"><b>Nexus Vault</b><small id="ustat">Loading…</small></button></div>
+   <div class="uhud uc"><button id="uhome" class="upill" title="Stats: vault telemetry, pulse and levels">▦ Stats</button><span class="umodes" role="group" aria-label="Layout"><button data-um="galaxy" aria-pressed="true" title="Galaxy / Cluster">✦</button><button data-um="ring" title="Radial ring / Timeline">◎</button><button data-um="grid" title="Multi-grid / Inspector">▦</button></span></div>
+   <div class="uhud ur"><span id="cloudpill" class="upill" role="status">● Local</span><button id="urefresh" class="upill" data-refresh title="Re-fetch notes, indexes and feeds (bridge on desktop, GitHub on the phone)">⟳ Refresh</button><button id="upages" class="upill usearch" title="Search notes (Ctrl+K)">🔍 Search <kbd>Ctrl K</kbd></button></div>
+   <aside id="ubrief" class="ubrief uglass" aria-label="Briefing"></aside>
+   <div id="utip" class="utip uglass" hidden></div>
+   <aside id="ureader" class="ureader uglass" aria-label="Note reader" hidden><div class="urtop"><input id="urq" type="search" placeholder="Pages" aria-label="Search pages"><button id="urx" aria-label="Close reader">✕</button></div><div id="urres" class="ulist"></div><div id="urbody"></div></aside>
+   <div class="udock uglass" role="toolbar" aria-label="Universe controls"><button id="uzo" aria-label="Zoom out">−</button><button id="uzi" aria-label="Zoom in">+</button><button id="ureset" title="Reset camera" aria-label="Reset camera">⌖</button><button id="ucap" title="Quick capture" aria-label="Quick capture">＋</button><button id="udtools" title="Arena · Sync · Pulse">⚡ Tools</button></div>
+  </section>
+  <section id="v-notes" class="view" aria-label="Notes">
    <aside id="side" aria-label="Note list">
     <div class="top">
-     <input id="q" type="search" placeholder="Search titles and content" aria-label="Search notes">
+     <input id="q" type="search" placeholder="Search titles and content" aria-label="Search notes"><div id="sfilt" class="sfilt" role="group" aria-label="Search filter"></div>
      <label class="muted" style="font-size:12px"><input type="checkbox" id="qarch"> Include archived chats &amp; sessions</label>
      <div style="display:flex;gap:6px"><select id="ffolder" aria-label="Folder filter" style="flex:1;min-width:0"></select><select id="ftag" aria-label="Tag filter" style="flex:1;min-width:0"></select></div>
      <div style="display:flex;gap:6px"><button id="bnew" class="pri" style="flex:1">＋ New note</button><button id="bdaily" title="Today's daily note">📅 Daily</button></div>
@@ -32,6 +50,7 @@
      <button data-d="ai" id="bai" aria-label="AI" title="AI: run, Arena, stepper">✨</button>
      <button data-d="links" id="bpanel" aria-label="Side panel" title="Links, outline, AI…">◧</button>
     </div>
+    <div id="sbarwrap"></div><div id="nstrip" class="nstrip" role="toolbar" aria-label="Note views" hidden></div><div id="ncards" class="ncards" hidden></div>
     <div id="panes" class="m-split" style="position:relative">
      <textarea id="ed" aria-label="Note editor" spellcheck="false" hidden></textarea><div id="pv" aria-label="Preview" hidden></div>
      <div id="empty" class="empty" style="grid-column:1/-1"><h2>Nexus Vault</h2><p>Loading…</p></div>
@@ -58,7 +77,8 @@
    <div id="gstrip" class="gstrip" aria-label="Live activity"></div>
   </section>
   <section id="v-collect" class="view" aria-label="Collect"><div class="page" id="collect"></div></section>
-  <section id="v-settings" class="view" aria-label="Settings"><div class="page" id="settings"></div></section>
+  <section id="v-run" class="view" aria-label="Run"><div class="page" id="run"></div></section>
+  <section id="v-settings" class="view" aria-label="Settings"><div class="page" id="simpleset"></div></section>
  </div>
 </div>
 <dialog id="dlg"></dialog><div id="toast" role="status" aria-live="polite"></div>
