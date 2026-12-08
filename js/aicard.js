@@ -18,10 +18,14 @@ export const TARGETS = [
   { id: 'cloud', label: 'Cloud Session', kind: 'cloud', web: 'https://claude.ai/new' },
 ];
 const oneLine = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-export function cloudPacket({ proj = '', task = '', latest = null, repo = '', branch = 'main' } = {}) {
-  return ['# Nexus Cloud Session', `Project: ${proj || '(none)'}`, `Vault repo: ${repo ? `https://github.com/${repo} (branch ${branch})` : '(not configured)'}`,
-    latest ? `Latest session: ${latest.path}\n${oneLine(latest.summary, 600)}` : 'Latest session: (none)', task ? `Task:\n${String(task).trim().slice(0, 2000)}` : '',
-    'Read the repo files you need, continue the work, and end with a short summary I can save back to Sessions/.'].filter(Boolean).join('\n\n');
+// Self-contained: a claude.ai chat cannot open the private repo, this PC or the bridge, so the task and context travel in the packet.
+export function cloudPacket({ proj = '', task = '', latest = null, note = null, repo = '', branch = 'main' } = {}) {
+  const t = String(task || '').trim(); if (!t) throw new Error('Type the task first: a Cloud Session needs one.');
+  return ['# Nexus Cloud Session', `## Task\n${t.slice(0, 2000)}`, `Project: ${proj || '(none)'}`,
+    note && note.body ? `## Open note: ${note.path}\n${String(note.body).trim().slice(0, 4000)}` : '',
+    latest ? `## Latest session: ${latest.path}\n${oneLine(latest.summary, 1500)}` : '',
+    `Vault repo (private, for reference only): ${repo ? `${repo} @ ${branch}` : '(not configured)'}`,
+    'You cannot open my PC, the private repo or my vault: work only from this packet. If one specific file is missing, ask me to paste it. Paper trading only. End with a short summary I can save to Sessions/.'].filter(Boolean).join('\n\n');
 }
 export const checkpointNote = (proj, packet, now = new Date()) => ({ path: `Sessions/Cloud checkpoint - ${safeFolder((proj || 'General').split('/').pop()) || 'General'}.md`,
   text: `---\ntype: session\nsource: cloud-session\nproject: ${oneLine(proj || 'General', 80)}\nupdated_at: ${now.toISOString()}\n---\n${packet}\n` });

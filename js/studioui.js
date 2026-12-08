@@ -93,7 +93,7 @@ export function create(h) {
     const arena = skillId === 'arena', skill = arena ? null : SU.skillById(skillId, userSk()); if (!arena && !skill) throw new Error('Unknown skill.');
     const label = arena ? 'Arena' : skill.name, cs = h.cardState(), say = o.onStage || (() => {}), prompt = arena ? SU.materialText(items) : SU.skillPrompt(skill, items), sys = 'You are a careful expert. Follow the format requested exactly.';
     if (cs.mode !== 'api' || !S.session) {
-      const packet = arena ? SU.arenaHandoff(items) : prompt, ok = await h.copy(packet), rel = `_handoff/${SU.stamp()} - ${label} (${cs.tgt.id}).md`;
+      const packet = arena ? SU.arenaHandoff(items) : prompt, ok = await h.copy(packet), rel = `_handoff/${SU.stamp()} - ${label.replace(/[\\/:*?"<>|#^[\]]+/g, '-')} (${cs.tgt.id}).md`   /* "Code/System Auditor" must not become a subfolder */;
       try { const mt = await S.store.write(rel, packet); S.vault.put(rel, packet, mt); } catch { /* copy still worked */ }
       return { status: 'handoff', label, target: cs.tgt, copied: ok, path: rel, packet };
     }

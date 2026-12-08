@@ -474,7 +474,7 @@ body{display:flex;flex-direction:column;height:100%}
 #tabs3 button .ic{font-size:16px;display:inline}#tabs3 button .tn{font-weight:600;color:inherit}#tabs3 button small{display:none;font-size:11px;color:var(--mu)}
 #tabs3 button:hover small,#tabs3 button:focus-visible small{display:block}
 #tabs3 button[aria-current=page]{background:var(--sf);color:var(--tx);border-color:var(--bd);box-shadow:0 0 12px -4px var(--ac)}
-#tabs3::before{display:none}
+
 .safepill{border:1px solid #2f6b55;color:var(--ok);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;letter-spacing:.04em;white-space:nowrap}
 .gearb{font-size:18px;min-width:44px;min-height:44px;padding:0}#topsync{min-height:44px;white-space:nowrap}
 .simple{flex:1;min-width:0;min-height:0;overflow:auto}

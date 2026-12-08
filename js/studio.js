@@ -82,7 +82,7 @@ export function userSkills(files) {   // Skills/*.md with a `name:` (or the file
   const out = []; for (const f of files) { if (!/^Skills\/[^/]+\.md$/.test(f.path)) continue; const { fm, body } = splitFM(f.text), n = parseFM(fm || '').name; out.push({ id: 'user:' + f.path.split('/').pop().replace(/\.md$/, ''), name: String(n || f.path.split('/').pop().replace(/\.md$/, '')).replace(/^"|"$/g, ''), ins: body.trim().slice(0, 8000), user: true }); }
   return out;
 }
-export const materialText = items => items.map(it => `### [[${titleOf(it.text, it.path)}]]\n${typeOf(it.text) === 'prompt' ? extractPrompt(it.text) : splitFM(it.text).body.trim()}`).join('\n\n');
+export const materialText = items => items.map(it => `### [[${it.path.replace(/\.md$/, '')}|${titleOf(it.text, it.path).replace(/[[\]|]/g, '')}]]\n${typeOf(it.text) === 'prompt' ? extractPrompt(it.text) : splitFM(it.text).body.trim()}`).join('\n\n');
 export const skillPrompt = (skill, items) => `${skill.ins}\n\n---\nMaterial (${items.length} item(s)):\n\n${materialText(items)}`;
 export const arenaHandoff = (items, n = 3) => `Run an Arena on this task: write ${n} competing answers (Spawn), attack each (Attack), revise them (Defend), then pick the best and say why (Judge). Output the winner.\n\n${materialText(items)}`;
 export const outputItem = (label, items, text, now = new Date()) => { const t = `${label}: ${titleOf(items[0].text, items[0].path)}`.slice(0, 80); return { path: `_inbox/ai-sync/${stamp(now)} - ${safeName(t, 70)}`, text: `---\ntype: ai-output\ntitle: ${q(t)}\nskill: ${q(label)}\nparent: [${items.map(i => q(i.path)).join(', ')}]\ncreated: ${now.toISOString()}\n---\n# ${t}\n\n${String(text).trim()}\n` }; };

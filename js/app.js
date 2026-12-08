@@ -54,7 +54,7 @@ function show(v) {
   if (v !== 'settings' && S.vault) loadProjMap();
   if (v !== 'chart' && CHART) CHART.stop();
   if (SMUI) { SMUI.paintBar(); if (v === 'chart') CHART.open(); if (v === 'lib') SMUI.libUI(); if (v === 'new') SMUI.newUI(); if (v === 'auto') SMUI.autoUI(); }
-  if (v === 'graph') drawGraph(); if (v === 'collect') collectUI(); if (v === 'settings') { SMUI.settingsUI(); const prev = JSON.stringify(S.svc); loadServices().then(() => { if (S.view === 'settings' && JSON.stringify(S.svc) !== prev) SMUI.settingsUI(); SMUI.paintBar(); }); } if (v === 'universe') uniRefresh(); if (v === 'run') runUI();
+  if (v === 'graph') drawGraph(); if (v === 'collect') collectUI(); if (v === 'settings') { SMUI.settingsUI(true); const prev = JSON.stringify(S.svc); loadServices().then(() => { if (S.view === 'settings' && JSON.stringify(S.svc) !== prev) SMUI.settingsUI(); SMUI.paintBar(); }); } if (v === 'universe') uniRefresh(); if (v === 'run') runUI();
 }
 $$('nav button').forEach(b => b.onclick = () => show(b.dataset.v));
 let SMUI = null, CHART = null;   // simple shell (top bar, Library, New, Automate, Settings); wired once the helpers below exist
@@ -126,7 +126,10 @@ function cloudPill() { const p = $('#cloudpill'); if (!p) return; const c = S.st
 async function cloudSession(cs) {
   const gh = GH.getGh(), ses = [...S.vault.files.keys()].filter(p => p.startsWith('Sessions/') && !p.includes('Cloud checkpoint')).sort().pop();
   const latest = ses ? { path: ses, summary: splitFM(S.vault.files.get(ses)?.text || '').body } : null;
-  const packet = AK.cloudPacket({ proj: cs.proj, task: S.card.task, latest, repo: gh?.repo, branch: gh?.branch }), n = AK.checkpointNote(cs.proj, packet);
+  const cur = S.cur && S.vault.files.get(S.cur), note = cur ? { path: S.cur, body: splitFM(cur.text).body } : null;
+  const task = S.card.task.trim() || (note && note.body.trim() ? 'Continue the work described in the open note below.' : '');   // empty box: the open note is the task
+  if (!task) { toast('Type the task first: a Cloud Session needs one.', 5000); return $('#rtask')?.focus(); }
+  const packet = AK.cloudPacket({ proj: cs.proj, task, latest, note, repo: gh?.repo, branch: gh?.branch }), n = AK.checkpointNote(cs.proj, packet);
   try { const mt = await S.store.write(n.path, n.text); S.vault.put(n.path, n.text, mt); } catch (e) { toast('Checkpoint not saved: ' + e.message, 6000); }
   const copied = await copy(packet); await openExternal(cs.tgt.web);
   toast(copied ? 'Cloud session ready & copied — press Ctrl+V' : 'Cloud session ready — copy failed, the packet is in ' + n.path, 7000);
@@ -1012,11 +1015,16 @@ async function quickAction(id) {
     if (id === 'sync') {
       if (bridge) { const r = await cli('sync'); return quickResult('Sync & Heal', r.summary || [], JSON.stringify(r, null, 1)); }
       if (S.store?.kind === 'github') { const f = await S.store.flush(), t = await S.store.test(); paintEmpty(); return quickResult('GitHub Sync', [`Sent ${f.sent}, ${f.left} still queued`, `Repo ${t.repo}: ${t.push ? 'can push' : 'read-only'}`]); }
-      return toast('Sync needs the desktop bridge or Phone sync (Settings).');
+      S.advOpen = true; show('settings'); setTimeout(() => $('#plcard')?.scrollIntoView({ block: 'start' }), 50); return toast('Set up Phone sync below (GitHub repo + token) to sync without the PC.');
     }
-    if (id === 'stock') { if (!bridge) return toast('Run Stock Agent needs the desktop bridge.'); let live = false; try { live = (await j('/api/alpaca/status', {})).default_mode === 'live' && S.alp?.live_armed !== false; } catch { /* paper */ }
-      if (live && await modal('<form method="dialog"><h3>Confirm Live Order Execution?</h3><p>Real funds will be used. The agent stays signal-only; this arms one live run.</p><p style="text-align:right"><button value="">Cancel</button> <button value="go" class="pri">Confirm Live</button></p></form>') !== 'go') return;
-      toast('Running Stock Agent (' + (live ? 'LIVE, confirmed' : 'PAPER') + ')…', 2500); const r = await j('/api/quick/stock', live ? { mode: 'live', confirm_live: true } : { mode: 'paper' }); if (r.blocked) return toast(r.blocked, 7000); if (S.view === 'run') runUI(); return quickResult('Stock Agent (' + (live ? 'LIVE ARMED' : 'PAPER') + ')', r.summary || [], r.trace || JSON.stringify(r, null, 1), 'Agent Trace'); }
+    if (id === 'stock') {
+      if (!bridge) return toast('Unavailable: start the Local Engine in Settings.');
+      toast('Running paper check…', 2500);
+      const r = await j('/api/quick/stock', { mode: 'paper' });
+      if (r.blocked || r.ok === false) return toast(r.blocked || r.error || 'Paper check failed.', 7000);
+      if (S.view === 'run') runUI();
+      return quickResult('Paper Check', r.summary || [], r.trace || JSON.stringify(r, null, 1), 'Agent Trace');
+    }
     if (id === 'pulse') {
       if (bridge) { const r = await cli('pulse'); return quickResult('Paper Pulse (PAPER)', r.summary || [], JSON.stringify(r.result || r, null, 1)); }
       const p = 'Feeds/bot_signals_latest.json', ft = S.vault.files.has(p) ? await S.store.read(p) : '';
