@@ -1,2 +1,2 @@
-export const BUILD_ID = "e57a09d-1796739656710";
+export const BUILD_ID = "832379c-1796741197162";
 globalThis.__NEXUS_BUILD_ID__ = BUILD_ID;

@@ -78,6 +78,7 @@ async function boot() {
   await useStore(mode);
   if (S.session || desktop) watchBridge(desktop);
   if (desktop && !S.session && S.caps.tauriFs) bridgeBanner();
+  if (!desktop) phonePair();
   if (!desktop && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => {
     const maybeNotice = () => { if (r.waiting && navigator.serviceWorker.controller) updateNotice(r.waiting); };
     const watch = () => { const w = r.installing; if (!w) return; const installed = () => { if (w.state === 'installed') maybeNotice(); }; w.addEventListener('statechange', installed); installed(); };
@@ -892,7 +893,8 @@ function settingsUI() {
   const rows = [['Bridge :8931', det('bridge', 'Local server for AI, clips and trading'), ok, !ok && S.caps.tauriFs ? 'start' : 'sync'], ['GitHub Sync', det('github', 'Keeps phone and desktop in step'), sv.github ? !!sv.github.ok : !!(gh && gh.repo), 'sync'],
     ['MCP status', det('mcp', 'Lets Claude Code read this vault'), ok && !!(sv.mcp && sv.mcp.ok), 'adv'], ['Effort gate', 'Caps model and effort per task', (S.ag?.agents || []).some(a => a.enabled), 'adv'],
     ['Arena', det('arena', 'Variants attacked and judged'), ok && (sv.arena ? !!sv.arena.ok : true), 'adv'], ['Token budget', `Context cap: ${c.budget || '—'} tokens`, !!c.budget, 'adv'], ['Broker connectors', det('broker', 'Alpaca paper, Robinhood read-only'), ok && !!(sv.broker && sv.broker.ok), 'keys']];
-  const status = `<div class="card svc">${rows.map(([l, d, g, act]) => `<div class="svcrow"><span class="svl"><b title="${esc(l)}">${esc(NV.trunc(l, 22))}</b><small class="muted" title="${esc(d)}">${esc(NV.trunc(d, 44))}</small></span><span class="uchip ${g ? 'ok' : 'bad'}">${g ? 'Connected' : 'Needs Setup'}</span>${act === 'start' ? `<button type="button" class="pri" data-startbridge>Start Bridge</button>` : act === 'adv' ? `<button type="button" data-sopen="${l === 'MCP status' ? 'ai' : 'adv'}">${g ? 'Open' : 'Heal'}</button>` : act === 'keys' ? `<button type="button" data-sopen="ai">${g ? 'Keys' : 'Add keys'}</button>` : `<button type="button" data-quick="${act}" title="${act === 'sync' ? 'Sync & Heal' : 'Paper Pulse check'}">${g ? 'Check' : 'Heal'}</button>`}</div>`).join('')}</div>`;
+  const deskOnly = l => !PU.tauri() && !S.session && l !== 'GitHub Sync' && l !== 'Effort gate' && l !== 'Token budget';   // phone without a bridge: these run on the computer
+  const status = `<div class="card svc">${rows.map(([l, d, g, act]) => `<div class="svcrow"><span class="svl"><b title="${esc(l)}">${esc(NV.trunc(l, 22))}</b><small class="muted" title="${esc(d)}">${esc(NV.trunc(d, 44))}</small></span><span class="uchip ${g ? 'ok' : deskOnly(l) ? '' : 'bad'}">${g ? 'Connected' : deskOnly(l) ? 'Desktop only' : 'Needs Setup'}</span>${deskOnly(l) && !g ? `<button type="button" disabled title="Runs on your computer. This phone reads the same vault through GitHub Sync.">—</button>` : act === 'start' ? `<button type="button" class="pri" data-startbridge>Start Bridge</button>` : act === 'adv' ? `<button type="button" data-sopen="${l === 'MCP status' ? 'ai' : 'adv'}">${g ? 'Open' : 'Heal'}</button>` : act === 'keys' ? `<button type="button" data-sopen="ai">${g ? 'Keys' : 'Add keys'}</button>` : `<button type="button" data-quick="${act}" title="${act === 'sync' ? 'Sync & Heal' : 'Paper Pulse check'}">${g ? 'Check' : 'Heal'}</button>`}</div>`).join('')}</div>`;
   box.innerHTML = `<h2>⚙ Settings <button type="button" class="upill" data-refresh title="Re-fetch notes, indexes and feeds">⟳ Refresh</button></h2>${status}${off ? `<p><span class="pill">${gh && gh.repo ? 'GitHub Sync · ' + esc(gh.repo) + (S.store?.kind === 'github' && S.store.queue().length ? ' · ' + S.store.queue().length + ' queued' : ' · ok') : 'GitHub Sync · not set up'}</span></p>` : ''}
   ${grp('vault', '💾 Vault &amp; Sync')}
   <div class="card" id="plcard"></div>
@@ -1015,7 +1017,7 @@ async function quickAction(id) {
     if (id === 'sync') {
       if (bridge) { const r = await cli('sync'); return quickResult('Sync & Heal', r.summary || [], JSON.stringify(r, null, 1)); }
       if (S.store?.kind === 'github') { const f = await S.store.flush(), t = await S.store.test(); paintEmpty(); return quickResult('GitHub Sync', [`Sent ${f.sent}, ${f.left} still queued`, `Repo ${t.repo}: ${t.push ? 'can push' : 'read-only'}`]); }
-      S.advOpen = true; show('settings'); setTimeout(() => $('#plcard')?.scrollIntoView({ block: 'start' }), 50); return toast('Set up Phone sync below (GitHub repo + token) to sync without the PC.');
+      openPhoneSync(); return toast('Paste your GitHub token once below: this phone then shows the same vault as the desktop.', 6000);
     }
     if (id === 'stock') {
       if (!bridge) return toast('Unavailable: start the Local Engine in Settings.');
@@ -1079,7 +1081,7 @@ function agentsCard() {
 }
 
 canvasInit(); window.__nx = S; // read-only handle for debugging/tests
-SMUI = SM.create({ S, $, $$, esc, j: (...a) => j(...a), toast: (...a) => toast(...a), modal: (...a) => modal(...a), copy: t => copy(t), confirm: (...a) => confirmD(...a), AI, get SX() { return SX; },
+SMUI = SM.create({ evolveNote: async p => { if (p) await openNote(p); return evolveUI(); }, openLoops: () => { S.advOpen = true; show('settings'); setTimeout(() => $('#lpcard')?.scrollIntoView({ block: 'start' }), 50); }, S, $, $$, esc, j: (...a) => j(...a), toast: (...a) => toast(...a), modal: (...a) => modal(...a), copy: t => copy(t), confirm: (...a) => confirmD(...a), AI, get SX() { return SX; },
   show: v => show(v), startBridge: () => startBridge(), quick: id => quickAction(id), loadServices: () => loadServices(), refreshAll: () => refreshAll(), sendToAI: t => sendToAI(t), openNote: p => { show('notes'); return openNote(p); },
   gh: () => GH.getGh(), classicSettings: () => settingsUI(),
   trash: async p => { await S.store.remove(p); S.vault.drop(p); filters(); manifestSoon(); },
@@ -1156,6 +1158,14 @@ async function startBridge() {
   toast(S.session ? 'Bridge started.' : 'Bridge did not answer yet: try again in a moment.', 5000); if (S.view === 'settings') SMUI.settingsUI(); if (S.view === 'run') runUI();
 }
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-startbridge]')) startBridge(); });
+// Phone with no bridge and no GitHub token sees only its own few notes: offer the one-time connection (repo prefilled by a #pair= link from the desktop).
+function openPhoneSync() { S.advOpen = true; show('settings'); setTimeout(() => { const r = $('#ghrepo'); if (r && !r.value) r.value = localStorage.getItem('nx-pair-repo') || ''; $('#plcard')?.scrollIntoView({ block: 'start' }); $('#ghtok')?.focus(); }, 80); }
+function phonePair() {
+  const m = location.hash.match(/^#pair=([\w.-]+(?:\/|%2F)[\w.-]+)$/i); if (m) { localStorage.setItem('nx-pair-repo', decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname + location.search); }
+  if (S.session || GH.getGh()) return;
+  const t = $('#toast'); t.innerHTML = 'This phone shows only its own notes. <button type="button" class="pri" data-pairgo>Connect to my vault</button>'; t.style.display = 'block';
+  t.querySelector('[data-pairgo]').onclick = () => { t.style.display = 'none'; openPhoneSync(); };
+}
 function bridgeBanner() { const t = $('#toast'); t.innerHTML = 'Bridge is not running. <button data-startbridge class="pri">Start Bridge</button>'; t.style.display = 'block'; }
 async function homeUI() {
   if (!S.vault) return; const st = UV.homeStats(S.vault); const pj = await uPulse();

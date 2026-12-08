@@ -3,6 +3,15 @@ import { extract, splitFM } from './md.js';
 
 const SKIP = p => p.startsWith('_trash/') || p.startsWith('_meta/') || p.startsWith('_archive/');   // archived chats stay out of the notes list/graph; they have their own search
 const base = p => p.split('/').pop().replace(/\.md$/i, '');
+// "2026-12-08 0401 - Research (claude)" -> title from the note (frontmatter title, else first heading, else name without the stamp) + when "2026-12-08 04:01".
+const STAMP = /^(\d{4}-\d{2}-\d{2})[ T_](\d{2})(\d{2})\s*-\s*(.+)$/;
+export function niceTitle(path, text = '') {
+  const name = base(path), m = name.match(STAMP); if (!m) return { title: name, when: '' };
+  const fm = (text.match(/^---\n([\s\S]*?)\n---/) || [])[1] || '', ft = ((fm.match(/^title:\s*(.+)$/m) || [])[1] || '').replace(/^["']|["']$/g, '').trim();
+  const h = ((text.match(/^#\s+(.+)$/m) || [])[1] || '').trim(), rest = m[4].replace(/\s*\((claude|codex|gemini|grok|chatgpt|other)\)$/i, '').trim();
+  const pick = [ft, h].find(x => x && !STAMP.test(x) && x !== name) || rest;
+  return { title: pick.slice(0, 120), when: `${m[1]} ${m[2]}:${m[3]}` };
+}
 
 export class Vault {
   constructor(store) { this.store = store; this.files = new Map(); this.archivePaths = new Set(); this._acache = new Map(); this.progress = { done: 0, total: 0 }; }
@@ -15,11 +24,11 @@ export class Vault {
     }
     this.rebuild();
   }
-  put(path, text, mtime) { this.files.set(path, { path, text, mtime, ...extract(text), title: base(path) }); this._dirty = true; }
+  put(path, text, mtime) { this.files.set(path, { path, text, mtime, ...extract(text), ...niceTitle(path, text) }); this._dirty = true; }
   drop(path) { this.files.delete(path); this._dirty = true; }
   rebuild() {
     this.byName = new Map();
-    for (const f of this.files.values()) { const k = f.title.toLowerCase(); (this.byName.get(k) || this.byName.set(k, []).get(k)).push(f.path); }
+    for (const f of this.files.values()) { const k = base(f.path).toLowerCase(); (this.byName.get(k) || this.byName.set(k, []).get(k)).push(f.path); }
     this._dirty = false; // byName is ready; resolve() below must not recurse
     this.back = new Map();
     for (const f of this.files.values()) for (const l of new Set(f.links)) { const r = this.resolve(l, f.path); if (r.path) (this.back.get(r.path) || this.back.set(r.path, []).get(r.path)).push(f.path); }
