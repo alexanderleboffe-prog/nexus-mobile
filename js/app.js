@@ -24,7 +24,7 @@ import * as EV from './evolve.js';
 import * as AR from './arena.js';
 import * as TL from './tools.js';
 import { readJson, isJsonReply, probeBridge } from './net.js'; import * as AK from './aicard.js'; import * as NK from './notekit.js';
-import * as SM from './simple.js'; import * as CR from './chartread.js'; import * as SUI from './studioui.js'; import * as BK from './brokerui.js'; import * as UV from './universe.js'; import * as BR from './brief.js'; import * as GH from './ghstore.js'; import * as MB from './mobile.js'; import * as QK from './quick.js';
+import * as SM from './simple.js'; import * as CR from './chartread.js'; import * as SUI from './studioui.js'; import * as UV from './universe.js'; import * as BR from './brief.js'; import * as GH from './ghstore.js'; import * as MB from './mobile.js'; import * as QK from './quick.js';
 // phone back online: commit queued captures
 addEventListener('online', () => { if (S.store?.kind === 'github') S.store.flush().then(r => r.sent && toast(r.sent + ' queued note(s) synced to GitHub')).catch(e => toast(e.message)); });
 
@@ -519,16 +519,9 @@ const SX = SUI.create({ S, $, $$, esc, toast: (...a) => toast(...a), copy: t => 
   filters: () => filters(), tree: () => tree(), manifestSoon: () => manifestSoon(), show: v => show(v), rerunUI: () => runUI(), refreshReader: () => S.cur && S.view === 'universe' && uRead(S.cur) });
 SX.paintTray();
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-add]'); if (!b) return; e.preventDefault(); e.stopPropagation(); SX.addToTray(b.dataset.add); });
-// ---------- Run tab: Send to AI + Stock Agent (PAPER) ----------
+// ---------- Run tab: Send to AI ----------
 const RUN_AIS = ['claude', 'chatgpt', 'gemini', 'grok', 'claude-code'];   // never Ollama here
 const reAI = () => S.view === 'run' ? runUI() : drawer('ai');
-const stockLine = sa => !sa ? 'No Stock Agent run yet. Run it once: it checks the account, reads the market regime and the MemLabs stacker output, then passes 5 safety gates. Paper only.'
-  : `Last run ${new Date(sa.run_at).toLocaleString()}: ${sa.mode === 'paper' ? 'paper account' : sa.mode} · market regime ${sa.regime || 'unknown'} · ${sa.orders && sa.orders.length ? sa.orders.length + ' paper order(s): ' + sa.orders.map(o => `${o.side} ${o.symbol} $${o.notional} (${o.status})`).join(', ') : 'no orders (every gate must pass)'}.`;
-// Run tab Stock Agent card: PAPER MODE / LIVE ARMED badge + paper and live equity when keys are connected (checked at most once a minute).
-async function stockModeLoad() {
-  if (!S.session) return; const paint = () => { const m = $('#stmode'), e = $('#steq'); if (m) m.innerHTML = BK.modeBadge(S.alp, esc); if (e) e.innerHTML = S.alp && S.alp.test ? BK.equityLine(S.alp.test, esc) : ''; };
-  try { S.alp = { ...(S.alp || {}), ...(await j('/api/alpaca/status', {})) }; paint(); if (!S.alp.test || Date.now() - (S.alp.testAt || 0) > 60000) { if (S.alp.paper.configured || S.alp.live.configured) { S.alp.test = await j('/api/alpaca/test', {}); S.alp.testAt = Date.now(); paint(); } } } catch { /* badge stays on the safe default */ }
-}
 async function runUI() {
   const box = $('#run'); if (!box) return;
   if (S.state !== 'ready') { box.innerHTML = '<div class="empty">Open a vault first.<p><button class="pri" id="rbset">Open Settings</button></p></div>'; return; }
@@ -536,11 +529,8 @@ async function runUI() {
   S.drawer = null; $('#drawer').classList.remove('on'); $('#drawer').innerHTML = '';   // one AI card on screen, so its ids stay unique
   let f = null; try { f = JSON.parse(await S.store.read('Feeds/bot_signals_latest.json')); } catch { /* no runs yet */ }
   const sa = f && f.stock_agent;
-  box.innerHTML = `<h2>Run <button type="button" class="upill" data-refresh title="Re-fetch notes, indexes and feeds">⟳ Refresh</button></h2><div class="runcards">${SX.runCardHTML()}<section class="card"><h3>Send to AI</h3><div id="runai"></div></section>
-   <section class="card" id="stockcard"><h3>Stock Agent <span id="stmode">${BK.modeBadge(S.alp, esc)}</span></h3><p id="steq" class="muted" aria-live="polite"></p><p>${esc(stockLine(sa))}</p>
-   <p><button class="pri runbig" data-quick="stock" title="Runs stock_agent.py in paper mode: account, regime, MemLabs stacker signal, 5 gates">▶ Run Stock Agent</button></p>
-   <details><summary>Details ▾</summary><pre class="cfg">${esc(sa ? JSON.stringify(sa, null, 1) : 'No trace yet: the Run button shows the full trace and gates.')}</pre></details></section></div>`;
-  aiDrawer($('#runai'), ''); SX.wireRunCard(box); stockModeLoad();
+  box.innerHTML = `<h2>Run <button type="button" class="upill" data-refresh title="Re-fetch notes, indexes and feeds">⟳ Refresh</button></h2><div class="runcards">${SX.runCardHTML()}<section class="card"><h3>Send to AI</h3><div id="runai"></div></section></div>`;
+  aiDrawer($('#runai'), ''); SX.wireRunCard(box);
 }
 function aiDrawer(d, close) {
   const c = AI.cfg.get(), pack = AI.contextPack(S.vault, S.cur, c.budget), list = S.ag.agents.filter(a => a.enabled);
@@ -921,7 +911,6 @@ function settingsUI() {
    <p><button id="svai">Save models/keys</button></p>
    <h4>MCP vault server (Claude Desktop, Claude Code, Codex, Gemini CLI)</h4>${m ? `<p class="muted">Copy the registration for your tool. The browser cannot edit those files itself.</p>
    <b>Claude Code</b><pre class="cfg">${esc(m.claude)}</pre><button data-c="claude">Copy</button><br><b>Claude Desktop / Gemini CLI / .mcp.json</b><pre class="cfg">${esc(m.json)}</pre><button data-c="json">Copy</button><br><b>Codex (~/.codex/config.toml)</b><pre class="cfg">${esc(m.toml)}</pre><button data-c="toml">Copy</button>` : '<p class="muted">Start the bridge to get the exact commands.</p>'}</div>
-  <div class="card" id="bkcard"></div>
   <div class="card" id="agcard"></div>
   <div class="card" id="brcard"></div>
   <div class="card" id="fdcard"></div>
@@ -932,7 +921,7 @@ function settingsUI() {
   <div class="card" id="lpcard"></div></details>`;
   box.ontoggle = null; $$('details.sgrp', box).forEach(d => d.ontoggle = () => { if (d.open) S.sgrp = d.dataset.grp; });
   $$('[data-sopen]', box).forEach(b => b.onclick = () => { const g = box.querySelector(`details[data-grp="${b.dataset.sopen}"]`); if (g) { g.open = true; g.scrollIntoView({ block: 'start' }); } });
-  BK.brokerCard($('#bkcard'), { S, j, modal, toast, esc, onChange: () => loadServices().then(() => { if (S.view === 'settings') SMUI.settingsUI(); }) }); agentsCard(); S.stopBr && S.stopBr(); S.stopBr = bridgeCard($('#brcard'), { S, j, modal, toast }); historyCard($('#hscard'), { S, j, modal, toast }); projectsCard($('#pjcard'), { S, modal, toast, refresh: resync }); PU.platformCard($('#plcard'), { S, j, modal, toast, useStore, redraw: settingsUI, addNotes }); MO.motionCard($('#mocard'), { place: placeNav }); canvasInit().appearanceControls($('#apcard')); FD.connectCard($('#fdcard'), { S, j, modal, toast }); skillsCard($('#skcard'), { S, j, modal, toast, refresh: resync }); loopsCard($('#lpcard'), { S, modal, toast, refresh: resync, evolve: evolveUI, ML, LP });
+  agentsCard(); S.stopBr && S.stopBr(); S.stopBr = bridgeCard($('#brcard'), { S, j, modal, toast }); historyCard($('#hscard'), { S, j, modal, toast }); projectsCard($('#pjcard'), { S, modal, toast, refresh: resync }); PU.platformCard($('#plcard'), { S, j, modal, toast, useStore, redraw: settingsUI, addNotes }); MO.motionCard($('#mocard'), { place: placeNav }); canvasInit().appearanceControls($('#apcard')); FD.connectCard($('#fdcard'), { S, j, modal, toast }); skillsCard($('#skcard'), { S, j, modal, toast, refresh: resync }); loopsCard($('#lpcard'), { S, modal, toast, refresh: resync, evolve: evolveUI, ML, LP });
   const mode = () => $('input[name=sm]:checked', box).value;
   $('#pick').onclick = async () => { try { const h = await showDirectoryPicker({ mode: 'readwrite' }); await saveHandle(h); await useStore('fsa'); settingsUI(); toast('Vault folder set.'); } catch (e) { if (e.name !== 'AbortError') toast('Could not open folder: ' + e.message); } };
   $('#swap').onclick = async () => { await useStore(mode()); settingsUI(); };
@@ -1018,14 +1007,6 @@ async function quickAction(id) {
       if (bridge) { const r = await cli('sync'); return quickResult('Sync & Heal', r.summary || [], JSON.stringify(r, null, 1)); }
       if (S.store?.kind === 'github') { const f = await S.store.flush(), t = await S.store.test(); paintEmpty(); return quickResult('GitHub Sync', [`Sent ${f.sent}, ${f.left} still queued`, `Repo ${t.repo}: ${t.push ? 'can push' : 'read-only'}`]); }
       openPhoneSync(); return toast('Paste your GitHub token once below: this phone then shows the same vault as the desktop.', 6000);
-    }
-    if (id === 'stock') {
-      if (!bridge) return toast('Unavailable: start the Local Engine in Settings.');
-      toast('Running paper check…', 2500);
-      const r = await j('/api/quick/stock', { mode: 'paper' });
-      if (r.blocked || r.ok === false) return toast(r.blocked || r.error || 'Paper check failed.', 7000);
-      if (S.view === 'run') runUI();
-      return quickResult('Paper Check', r.summary || [], r.trace || JSON.stringify(r, null, 1), 'Agent Trace');
     }
     if (id === 'pulse') {
       if (bridge) { const r = await cli('pulse'); return quickResult('Paper Pulse (PAPER)', r.summary || [], JSON.stringify(r.result || r, null, 1)); }

@@ -39,16 +39,12 @@ export function healthRows({ session, svc, alp, gh, tauri }) {
     { id: 'engine', label: 'Local Engine', ok, text: ok ? 'Ready' : 'Offline', hint: 'Runs AI, clips and the trading check on this computer.', act: ok ? 'Restart' : 'Start', canAct: !ok && !!tauri },
     { id: 'cloud', label: 'Cloud Backup', ok: cloud, text: cloud ? 'Configured' : 'Unavailable', hint: sv.github?.detail || 'Configure Cloud Backup in Settings, then sync your notes.', act: 'Sync Now', canAct: true },
     { id: 'ai', label: 'AI Assistant Link', ok: ok && !!(sv.mcp && sv.mcp.ok), text: ok && sv.mcp && sv.mcp.ok ? 'Connected' : ok ? 'Not linked' : 'Desktop only', hint: 'Lets Claude Code read and write this library.', act: 'Link Now', canAct: ok },
-    { id: 'trade', label: 'Trading Account', ok: paperOk, text: paperOk ? (pe && pe.ok ? `Paper Ready — ${money(pe.equity).replace(/\.00$/, '').replace(/,000$/, 'k')}` : 'Paper Ready') : pe?.error ? 'Error' : configured ? 'Not checked' : configured === false ? 'Needs Keys' : 'Unavailable', hint: pe?.error || 'Test your paper connection in Settings. No real money.', act: 'Fix', canAct: true },
   ];
 }
 export const overall = rows => { const bad = rows.filter(r => !r.ok).length; return bad ? { ok: false, text: `${bad} Item${bad > 1 ? 's' : ''} Need${bad > 1 ? '' : 's'} Attention` } : { ok: true, text: 'Everything Ready' }; };
 export const ARENA_STEPS = ['Drafting', 'Critiquing', 'Refining', 'Winner'];
 const STEP = { Idle: -1, Matching: 0, Pulling: 0, Attacking: 1, Defending: 2, Judging: 3, Staged: 4 };
 export const trackerHTML = (cur, esc = s => s) => { const i = STEP[cur] ?? -1; return `<ol class="atrack" aria-label="Progress">${ARENA_STEPS.map((t, k) => `<li class="${i > k || i === 4 ? 'done' : i === k ? 'on' : ''}">${esc(t)}</li>`).join('')}</ol>`; };
-export const signalLines = sa => !sa ? ['No paper check yet. Press “Run Paper Check” to see what the agent would do.']
-  : [`Checked ${new Date(sa.run_at).toLocaleString()} on the practice account.`, `Market mood: ${sa.regime || 'unknown'}.`,
-    ...(sa.orders && sa.orders.length ? sa.orders.map(o => `${o.side === 'buy' ? 'Practice buy' : 'Practice sell'} ${o.symbol} ($${o.notional}) — ${o.status}.`) : ['No practice trades: the safety checks did not all pass.'])];
 
 export function create(h) {
   const { S, $, $$, esc } = h; const L = S.lib = S.lib || { q: '', kind: 'all', sel: new Set(), open: null, nkind: null };
@@ -73,7 +69,6 @@ export function create(h) {
     if (id === 'engine') return h.startBridge();
     if (id === 'cloud') { await h.quick('sync'); await h.loadServices(); paintBar(); return; }
     if (id === 'ai') { h.show('settings'); return; }
-    if (id === 'trade') { S.sgrp = 'ai'; h.show('settings'); return; }
   }
   function wireBar() {
     $('#stpill').onclick = healthDialog;
@@ -160,9 +155,6 @@ export function create(h) {
   }
 
   // ---------- Automate ----------
-  async function stockData() {
-    let sa = null; try { sa = JSON.parse(await S.store.read('Feeds/bot_signals_latest.json')).stock_agent; } catch { /* none yet */ } return sa;
-  }
   async function autoUI() {
     const box = $('#autobox'); if (!box) return; const prompts = S.vault ? listItems(S.vault.files, { kind: 'prompt' }) : [];
     if (S.autoPick && !prompts.find(p => p.f.path === S.autoPick) && S.vault && S.vault.files.get(S.autoPick)) prompts.unshift({ f: S.vault.files.get(S.autoPick) });
@@ -171,9 +163,9 @@ export function create(h) {
       <label class="sel">Pick a saved prompt<select id="apick" aria-label="Saved prompt">${prompts.length ? prompts.map(p => `<option value="${esc(p.f.path)}" ${p.f.path === pick ? 'selected' : ''} title="${esc(p.f.title)}">${esc(trunc(p.f.title, 48))}</option>`).join('') : '<option value="">No saved prompts yet</option>'}</select></label>
       <button type="button" class="pri big" id="ago" ${prompts.length ? '' : 'disabled'}>Find Best Answer</button><div id="atrk">${trackerHTML('Idle', esc)}</div><div id="awin" aria-live="polite"></div></section>
       <section class="acard" id="evocard"><h3>🧬 Improve a Prompt</h3><ol class="steps muted"><li>Pick a saved prompt above.</li><li>Press <b>Evolve</b>: the AI writes a few better versions and scores each one.</li><li>The best versions are saved as new notes for you to read. Your original never changes.</li></ol><button type="button" class="pri big" id="aevo" ${prompts.length ? '' : 'disabled'}>Evolve This Prompt</button><button type="button" class="big" id="aloop" title="Learning log, pinned-note checks and staged upgrades">Learning &amp; Checks</button><p class="muted">Learning &amp; Checks shows how past runs scored and lets you pin notes so a change that breaks their links or tags is caught. Nothing is applied without your OK.</p></section>
-      <section class="acard" id="stockcard2"><h3>Stock Agent <span class="uchip ok mode paper" title="Practice account only. No real money.">PAPER MODE</span></h3><div class="bal"><div><small>Paper Balance</small><b id="abal">—</b></div><div><small>Buying Power</small><b id="abp">—</b></div></div>
-      <button type="button" class="pri big" id="astock" data-quick-run>Run Paper Check</button><button type="button" class="big" id="achart" title="Chart Read: price history, indicators and the Crawler Log from your saved market feeds">Chart Read</button><p id="account-status" class="muted" role="status">Checking paper account…</p><h4>Recent signals</h4><ul id="afeed" class="afeed"><li class="muted">Loading…</li></ul></section></div>`;
+      <section class="acard" id="tradecard"><h3>Nexus Trade</h3><p class="muted">Trading now lives in <b>Nexus Trade</b>, a separate app. It reads your saved market feeds from this vault.</p><p><a href="https://github.com/alexanderleboffe-prog/nexus-trade" target="_blank" rel="noopener">Open Nexus Trade on GitHub</a></p><button type="button" class="big" id="achart" title="Chart Read: price history, indicators and the Crawler Log from your saved market feeds">Chart Read</button></section></div>`;
     $('#apick').onchange = e => { S.autoPick = e.target.value; }; $('#aevo').onclick = () => h.evolveNote($('#apick').value); $('#aloop').onclick = () => h.openLoops();
+    $('#achart').onclick = () => h.show('chart');
     $('#ago').onclick = async () => {
       const path = $('#apick').value; if (!path) return; S.autoPick = path; const trk = $('#atrk'), win = $('#awin'); win.innerHTML = ''; trk.innerHTML = trackerHTML('Matching', esc); $('#ago').disabled = true;
       try {
@@ -185,16 +177,7 @@ export function create(h) {
       } catch (e) { trk.innerHTML = trackerHTML('Idle', esc); win.innerHTML = `<p class="er">${esc(e.message || 'The Arena could not run.')}</p>`; }
       $('#ago').disabled = false;
     };
-    $('#astock').onclick = async () => { await h.quick('stock'); paintStock(); };
     $('#achart').onclick = () => h.show('chart');
-    paintStock();
-  }
-  async function paintStock() {
-    const sa = await stockData(), f = $('#afeed'); if (f) f.innerHTML = signalLines(sa).map(l => `<li>${esc(l)}</li>`).join('');
-    try { if (S.session) { S.alp = { ...(S.alp || {}), ...(await h.j('/api/alpaca/status', {})) }; if (S.alp.paper.configured) { S.alp.test = await h.j('/api/alpaca/test', {}); S.alp.testAt = Date.now(); } } } catch (e) { S.alp = { ...(S.alp || {}), test: { paper: { ok: false, error: e.message || 'Account request failed' } } }; }
-    const p = S.alp && S.alp.test && S.alp.test.paper; if ($('#abal')) { $('#abal').textContent = p && p.ok ? money(p.equity) : '—'; $('#abp').textContent = p && p.ok ? money(p.buying_power) : '—'; }
-    const msg = $('#account-status'); if (msg) msg.textContent = p?.ok ? 'Paper account checked.' : 'Unavailable: ' + (p?.error || 'Test your paper connection in Settings.');
-    paintBar();
   }
 
   // ---------- Settings: 3 simple cards ----------
@@ -205,9 +188,6 @@ export function create(h) {
     return `<h2>Settings</h2>
     <section class="card"><h3>1. Connections &amp; Backup</h3>${r.map(x => `<div class="hrow"><span class="hdot ${x.ok ? 'ok' : 'warn'}"></span><span class="hl"><b title="${esc(x.label)}">${esc(x.label)}</b><small title="${esc(x.hint)}">${esc(trunc(x.hint, 56))}</small></span><span class="hs" title="${esc(x.text)}">${esc(trunc(x.text, 24))}</span><button type="button" data-fix="${x.id}" class="${x.ok ? '' : 'pri'}" ${x.canAct || x.id === 'cloud' || x.id === 'trade' ? '' : 'disabled'}>${esc(x.id === 'cloud' ? 'Sync Now' : x.ok ? 'Check' : x.act)}</button></div>`).join('')}</section>
     <section class="card"><h3>2. AI Models</h3><label class="sel">Default Model<select id="mdef" aria-label="Default model">${opt(def)}</select></label><label class="sel">Fast Model<select id="mfast" aria-label="Fast model">${opt(fast)}</select></label><p class="muted">Cloud models only. Local Ollama is used only if you pick it under Advanced.</p></section>
-    <section class="card"><h3>3. Trading Keys</h3><div class="hrow"><span class="hdot ${pk && pk.configured ? 'ok' : 'warn'}"></span><span class="hl"><b>Paper</b><small>Practice money</small></span><span class="hs" title="${esc(pk && pk.key || '')}">${pk && pk.configured ? esc(trunc(pk.key, 14)) + ' — Saved' : 'No keys'}</span></div>
-      <div class="hrow"><span class="hdot ${lk && lk.configured ? 'lock' : 'warn'}"></span><span class="hl"><b>Live</b><small>Real money</small></span><span class="hs" title="${esc(lk && lk.key || '')}">${lk && lk.configured ? esc(trunc(lk.key, 14)) + ' — Locked' : 'No keys'}</span></div>
-      <p><button type="button" id="ktest">Test Connections</button> <label class="lockbox" title="Live execution is unavailable in this workspace."><input type="checkbox" checked disabled> Paper Mode Only</label></p><p id="kout" class="muted" aria-live="polite"></p></section>
     <details class="card adv" id="advbox"><summary>Advanced</summary><p class="muted">Add or change keys, bridge, skills, history and the classic workspace.</p><p><button type="button" data-classic="universe">Classic Explore</button> <button type="button" data-classic="notes">Notes editor</button> <button type="button" data-classic="graph">Graph</button> <button type="button" data-classic="collect">Classic Capture</button> <button type="button" data-classic="run">Classic Run</button></p><div id="settings"></div></details>`;
   }
   function settingsUI(fresh = false) {   // fresh = a new visit: rebuild the classic cards too; a repaint inside one visit keeps them
@@ -215,7 +195,6 @@ export function create(h) {
     box.innerHTML = settingsHTML();
     const c = () => h.AI.cfg.get(), save = (k, v) => h.AI.cfg.set({ ...c(), [k]: v });
     $('#mdef').onchange = e => save('defaultProvider', e.target.value); $('#mfast').onchange = e => save('fastProvider', e.target.value);
-    $('#ktest').onclick = async () => { const o = $('#kout'); o.textContent = 'Testing…'; try { const t = await h.j('/api/alpaca/test', {}); S.alp = { ...(S.alp || {}), test: t }; o.textContent = `Paper: ${t.paper.ok ? 'Connected (' + money(t.paper.equity) + ')' : t.paper.error || 'not connected'} · Live: ${t.live.ok ? 'Connected, locked' : t.live.configured ? t.live.error || 'not connected' : 'no keys'}`; paintBar(); } catch (e) { o.textContent = e.message || 'Could not reach the Local Engine.'; } };
     box.onclick = async e => { const f = e.target.closest('[data-fix]'), cl = e.target.closest('[data-classic]'); if (f) { await fix(f.dataset.fix); await h.loadServices(); if (S.view === 'settings') settingsUI(); paintBar(); } if (cl) h.show(cl.dataset.classic); };
     const adv = $('#advbox'); if (keep && keep.children.length) $('#settings').replaceWith(keep); else h.classicSettings();   // classic cards live inside Advanced (collapsed, but always present for deep links and tests)
     adv.open = !!S.advOpen || S.sgrp === 'ai'; adv.ontoggle = () => { S.advOpen = adv.open; };
